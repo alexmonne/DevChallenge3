@@ -99,6 +99,21 @@ function limpiarJoinTransition() {
   clearInterval(joinTransitionInterval); clearTimeout(joinTransitionTimer);
   joinTransitionInterval = null; joinTransitionTimer = null;
 }
+
+function finalizarUnionSala() {
+  limpiarJoinTransition();
+  if (views.joinTransition.classList.contains('active')) {
+    mostrarView('lobby');
+  }
+  renderizarCarruselLobby();
+  const codigoDisplay = document.getElementById('display-codigo-sala');
+  if (codigoDisplay && salaActual) codigoDisplay.textContent = salaActual;
+  if (pendingJoin) {
+    const data = pendingJoin; pendingJoin = null;
+    aplicarSalaUnida(data);
+  }
+}
+
 function iniciarTransicionUnion(codigo) {
   limpiarJoinTransition();
   mostrarView('joinTransition');
@@ -116,11 +131,7 @@ function iniciarTransicionUnion(codigo) {
     if (n <= 0) { clearInterval(joinTransitionInterval); joinTransitionInterval = null; }
   }, 1000);
   joinTransitionTimer = setTimeout(() => {
-    limpiarJoinTransition();
-    if (pendingJoin) {
-      const data = pendingJoin; pendingJoin = null;
-      aplicarSalaUnida(data);
-    }
+    finalizarUnionSala();
   }, 3000);
 }
 
@@ -219,6 +230,8 @@ function aplicarSalaUnida({ codigo, jugador }) {
   soyHost = false;
   modoBots = false;
   personajeSeleccionado = PERSONAJES.find(p => p.nombre === jugador.personaje) || PERSONAJES[0];
+  const codigoDisplay = document.getElementById('display-codigo-sala');
+  if (codigoDisplay) codigoDisplay.textContent = codigo;
   renderizarCarruselLobby();
   mostrarView('lobby');
 }
@@ -230,6 +243,10 @@ socket.on('salaEncontrada', ({ codigo }) => {
 socket.on('salaUnida', (data) => {
   if (views.joinTransition.classList.contains('active')) {
     pendingJoin = data;
+    if (!joinTransitionTimer && !joinTransitionInterval) {
+      const d = pendingJoin; pendingJoin = null;
+      aplicarSalaUnida(d);
+    }
   } else {
     aplicarSalaUnida(data);
   }
@@ -451,15 +468,15 @@ socket.on('estadoJuego', ({ jugadores, contratos, trampas, cofres }) => {
   if (mapaActual) {
     mapaActual.contratos.forEach(c => {
       const actual = contratos.find(cc => cc.id === c.id);
-      if (actual) c.recogido = actual.recogido;
+      if (actual) { c.recogido = actual.recogido; c.x = actual.x; c.y = actual.y; }
     });
     mapaActual.trampas.forEach(t => {
       const actual = trampas.find(tt => tt.id === t.id);
-      if (actual) t.activa = actual.activa;
+      if (actual) { t.activa = actual.activa; t.x = actual.x; t.y = actual.y; }
     });
     mapaActual.cofres.forEach(k => {
       const actual = cofres.find(kk => kk.id === k.id);
-      if (actual) k.activa = actual.activa;
+      if (actual) { k.activa = actual.activa && !actual.recogido; k.x = actual.x; k.y = actual.y; }
     });
   }
 });
@@ -608,7 +625,11 @@ socket.on('habilidadActivada', ({ jugadorId, habilidad }) => {
 // Contratos que aparecen dinámicamente durante la partida
 socket.on('contratoCreado', ({ contratoId, x, y }) => {
   if (!mapaActual) return;
-  if (mapaActual.contratos.some(c => c.id === contratoId)) return;
+  const existente = mapaActual.contratos.find(c => c.id === contratoId);
+  if (existente) {
+    existente.x = x; existente.y = y; existente.recogido = false;
+    return;
+  }
   mapaActual.contratos.push({ id: contratoId, x, y, recogido: false });
 });
 

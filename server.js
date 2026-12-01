@@ -65,6 +65,7 @@ const CONTRATO_RESPAWN_MS = 2000;   // respawn 2s tras recogida
 const TRAMPAS_TOTAL = 36;
 const COFRES_TOTAL = 3;
 const COFRE_RESPAWN_MS = 15000;
+const TRAMPA_RESPAWN_MS = 10000;
 
 const TRAMPA_TIEMPO = { inspeccion: 5000, cemento: 4000, multa: 4000, luz: 5000 };
 const PICKUP_RADIUS = 40; // radio efectivo de recogida (centro a centro)
@@ -245,6 +246,7 @@ function recogerCofre(sala, jugadorId, cofre, codigo) {
   sala.jugadores.forEach(other => {
     if (other.id === jugadorId) return;
     aplicarTrampa(other, tipo, codigo);
+    io.to(other.id).emit('trampaPisada', { jugadorId: other.id, tipo: tipo });
   });
 
   io.to(codigo).emit('cofreRecogido', { cofreId: cofre.id, jugadorId, nombre: nombreJugador, tipo });
@@ -368,6 +370,17 @@ function iniciarLoopJuego(codigo) {
       }
     });
 
+    // Respawn de trampas consumidas (tras unos segundos)
+    mapaDin.trampas.forEach(trampa => {
+      if (!trampa.activa && trampa.reaparicion && ahora > trampa.reaparicion) {
+        const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
+        if (pos) {
+          trampa.x = pos.x; trampa.y = pos.y; trampa.activa = true; trampa.reaparicion = 0;
+          io.to(codigo).emit('trampaReaparicion', { trampaId: trampa.id, x: pos.x, y: pos.y, tipo: trampa.tipo });
+        }
+      }
+    });
+
     sala.jugadores.forEach(j => {
       if (!j.bot || sala.partida.fin) return;
       if (j.efectoCongelado) return;
@@ -441,8 +454,10 @@ function iniciarLoopJuego(codigo) {
         }
       }
 
-      // Recoger contratos (bot)
-      for (const contrato of mapaDin.contratos) {
+      // Recoger contratos (bot) - iteración hacia atrás para recogida segura
+      const contratosBot = mapaDin.contratos;
+      for (let i = contratosBot.length - 1; i >= 0; i--) {
+        const contrato = contratosBot[i];
         if (!contrato.recogido && Math.hypot(j.x - contrato.x, j.y - contrato.y) < PICKUP_RADIUS) {
           contrato.recogido = true;
           contrato.reaparicion = ahora + CONTRATO_RESPAWN_MS;
@@ -467,6 +482,7 @@ function iniciarLoopJuego(codigo) {
       for (const trampa of mapaDin.trampas) {
         if (trampa.activa && Math.hypot(j.x - trampa.x, j.y - trampa.y) < PICKUP_RADIUS) {
           trampa.activa = false;
+          trampa.reaparicion = ahora + TRAMPA_RESPAWN_MS;
           aplicarTrampa(j, trampa.tipo, codigo);
           io.to(codigo).emit('trampaPisada', { trampaId: trampa.id, jugadorId: j.id, tipo: trampa.tipo });
         }
@@ -684,8 +700,10 @@ io.on('connection', (socket) => {
       jugador.y = Math.max(0, Math.min(MAP_SIZE, ny));
     }
 
-    // Contratos (hitbox unificada PICKUP_RADIUS)
-    for (const contrato of sala.partida.mapa.contratos) {
+    // Contratos (hitbox unificada PICKUP_RADIUS) - iteración hacia atrás para recogida segura
+    const contratosMapa = sala.partida.mapa.contratos;
+    for (let i = contratosMapa.length - 1; i >= 0; i--) {
+      const contrato = contratosMapa[i];
       if (!contrato.recogido && Math.hypot(jugador.x - contrato.x, jugador.y - contrato.y) < PICKUP_RADIUS) {
         contrato.recogido = true;
         contrato.reaparicion = Date.now() + CONTRATO_RESPAWN_MS;
@@ -710,6 +728,7 @@ io.on('connection', (socket) => {
     for (const trampa of sala.partida.mapa.trampas) {
       if (trampa.activa && Math.hypot(jugador.x - trampa.x, jugador.y - trampa.y) < PICKUP_RADIUS) {
         trampa.activa = false;
+        trampa.reaparicion = Date.now() + TRAMPA_RESPAWN_MS;
         aplicarTrampa(jugador, trampa.tipo, codigo);
         io.to(codigo).emit('trampaPisada', { trampaId: trampa.id, jugadorId: socket.id, tipo: trampa.tipo });
       }
