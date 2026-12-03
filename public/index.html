@@ -14,16 +14,23 @@
     </div>
 
     <section id="view-menu" class="view active">
-      <div class="container">
-        <h1 class="game-title">HABITALIA RUSH</h1>
-        <p class="subtitle">Despacho de arquitectura y gestión de obras</p>
-        <div class="input-group">
-          <label for="input-nombre">Introduce tu nombre</label>
-          <input type="text" id="input-nombre" placeholder="Tu nombre..." maxlength="20">
-        </div>
-        <div class="btn-group">
-          <button id="btn-jugar-online" class="btn btn-large btn-primary">JUGAR ONLINE</button>
-          <button id="btn-jugar-bots" class="btn btn-large btn-secondary">JUGAR CON BOTS</button>
+      <div class="menu-hero">
+        <div class="hero-card">
+          <div class="hero-badge">🏗️ EDICIÓN OBRA &amp; GESTIÓN</div>
+          <h1 class="game-title hero-title">HABITALIA RUSH</h1>
+          <p class="subtitle hero-subtitle">Despacho de arquitectura y gestión de obras</p>
+          <div class="input-group hero-input-group">
+            <label for="input-nombre" class="hero-label">Introduce tu nombre</label>
+            <div class="hero-input-wrap">
+              <span class="hero-input-icon">👤</span>
+              <input type="text" id="input-nombre" class="hero-input" placeholder="Tu nombre..." maxlength="20">
+            </div>
+            <div id="nombre-error" class="nombre-error" style="display:none">⚠️ Por favor, introduce tu nombre para empezar a jugar</div>
+          </div>
+          <div class="hero-actions">
+            <button id="btn-jugar-online" class="btn btn-large btn-primary hero-btn hero-btn-online"><span class="hero-btn-icon">🌐</span><span>JUGAR ONLINE</span></button>
+            <button id="btn-jugar-bots" class="btn btn-large btn-secondary hero-btn hero-btn-bots"><span class="hero-btn-icon">🤖</span><span>JUGAR CON BOTS</span></button>
+          </div>
         </div>
       </div>
     </section>
@@ -31,30 +38,43 @@
 
 
     <section id="view-online" class="view">
-      <div class="container">
-        <button id="btn-back-menu-online" class="btn-back">← Volver</button>
-        <h2 class="view-title">Jugar Online</h2>
+      <div class="container online-container">
+        <h2 class="view-title online-title">Jugar Online</h2>
         <div class="online-options">
           <div class="option-card">
-            <h3>Crear Sala</h3>
-            <div class="input-group">
-              <label>Límite de jugadores</label>
-              <select id="select-max-jugadores">
-                <option value="10">10 jugadores</option>
-                <option value="15">15 personajes</option>
-              </select>
+            <div class="card-header">
+              <h3><span class="icon">🏗️</span> Crear Sala</h3>
+              <p class="subtitulo-card">Configura el límite de jugadores y crea tu propia partida.</p>
+            </div>
+            <div class="card-controls">
+              <div class="input-group limite-jugadores">
+                <label>Límite de jugadores</label>
+                <div class="selector-jugadores" role="radiogroup">
+                  <button type="button" class="btn-jugadores activo" data-valor="10" aria-pressed="true">👥 10 Jugadores</button>
+                  <button type="button" class="btn-jugadores" data-valor="15" aria-pressed="false">👥 15 Personajes</button>
+                </div>
+                <input type="hidden" id="select-max-jugadores" value="10">
+              </div>
             </div>
             <button id="btn-crear-sala" class="btn btn-primary">CREAR SALA</button>
           </div>
           <div class="option-card">
-            <h3>Unirse a Sala</h3>
-            <div class="input-group">
-              <label>Código de sala (4 letras)</label>
-              <input type="text" id="input-codigo-sala" placeholder="ABCD" maxlength="4">
+            <div class="card-header">
+              <h3><span class="icon">🔑</span> Unirse a Sala</h3>
+              <p class="subtitulo-card">Introduce el código de 4 letras de la sala a la que quieres entrar.</p>
             </div>
-            <div id="mensaje-error-online" class="join-alert" style="display:none"></div>
+            <div class="card-controls">
+              <div class="input-group">
+                <label>Código de sala (4 letras)</label>
+                <input type="text" id="input-codigo-sala" placeholder="ABCD" maxlength="4">
+              </div>
+              <div id="mensaje-error-online" class="join-alert" style="display:none"></div>
+            </div>
             <button id="btn-unirse-sala" class="btn btn-primary">UNIRSE</button>
           </div>
+        </div>
+        <div class="online-footer">
+          <button id="btn-back-menu-online" class="btn-volver">← Volver</button>
         </div>
       </div>
     </section>

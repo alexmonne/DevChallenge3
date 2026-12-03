@@ -173,19 +173,41 @@ actualizarIconoVolumen();
 const inputNombre = document.getElementById('input-nombre');
 const btnJugarOnline = document.getElementById('btn-jugar-online');
 const btnJugarBots = document.getElementById('btn-jugar-bots');
+const nombreError = document.getElementById('nombre-error');
+
+function mostrarErrorNombre() {
+  if (nombreError) nombreError.style.display = 'block';
+  if (inputNombre) {
+    inputNombre.classList.add('input-error', 'shake');
+    setTimeout(() => inputNombre.classList.remove('shake'), 350);
+    inputNombre.focus();
+  }
+}
+function ocultarErrorNombre() {
+  if (nombreError) nombreError.style.display = 'none';
+  if (inputNombre) inputNombre.classList.remove('input-error', 'shake');
+}
+if (inputNombre) {
+  inputNombre.addEventListener('input', () => {
+    if (inputNombre.value.trim()) ocultarErrorNombre();
+  });
+}
 
 btnJugarOnline.addEventListener('click', () => {
   const nombre = inputNombre.value.trim();
-  if (!nombre) return alert('Introduce tu nombre');
+  if (!nombre) { mostrarErrorNombre(); return; }
+  ocultarErrorNombre();
   nombreJugador = nombre;
   resetEstadoClienteSala();
+  if (inputCodigo) inputCodigo.value = '';
   ocultarErrorOnline();
   mostrarView('online');
 });
 
 btnJugarBots.addEventListener('click', () => {
   const nombre = inputNombre.value.trim();
-  if (!nombre) return alert('Introduce tu nombre');
+  if (!nombre) { mostrarErrorNombre(); return; }
+  ocultarErrorNombre();
   nombreJugador = nombre;
   resetEstadoClienteSala();
   modoBots = true;
@@ -206,6 +228,21 @@ btnCrearSala.onclick = () => {
 };
 
 inputCodigo.addEventListener('input', () => ocultarErrorOnline());
+
+// Selector visual de límite de jugadores (mantiene sincronizado el input oculto #select-max-jugadores)
+const btnsJugadores = document.querySelectorAll('.btn-jugadores');
+const inputMaxJugadores = document.getElementById('select-max-jugadores');
+if (btnsJugadores.length && inputMaxJugadores) {
+  btnsJugadores.forEach(b => {
+    b.addEventListener('click', () => {
+      btnsJugadores.forEach(x => {
+        x.classList.remove('activo'); x.setAttribute('aria-pressed', 'false');
+      });
+      b.classList.add('activo'); b.setAttribute('aria-pressed', 'true');
+      inputMaxJugadores.value = b.dataset.valor;
+    });
+  });
+}
 
 btnUnirseSala.onclick = () => {
   const codigo = inputCodigo.value.trim().toUpperCase();
@@ -368,12 +405,26 @@ btnIniciarHost.onclick = () => {
 document.getElementById('btn-abandonar-lobby').onclick = () => {
   socket.emit('volverMenu');
   resetEstadoClienteSala();
+  if (inputCodigo) inputCodigo.value = '';
+  ocultarErrorOnline();
   mostrarView('menu');
 };
 
 document.getElementById('btn-copiar-codigo').onclick = () => {
   const codigo = document.getElementById('display-codigo-sala').textContent;
   navigator.clipboard.writeText(codigo);
+  const btn = document.getElementById('btn-copiar-codigo');
+  const originalTexto = btn.textContent;
+  const originalBg = btn.style.background;
+  const originalColor = btn.style.color;
+  btn.textContent = '✅ ¡Copiado!';
+  btn.style.background = '#16A34A';
+  btn.style.color = '#FFFFFF';
+  setTimeout(() => {
+    btn.textContent = originalTexto;
+    btn.style.background = originalBg;
+    btn.style.color = originalColor;
+  }, 2000);
 };
 
 document.getElementById('btn-back-menu-online').onclick = () => { resetEstadoClienteSala(); mostrarView('menu'); };
@@ -648,6 +699,7 @@ socket.on('trampaPisada', ({ jugadorId, tipo }) => {
   if (!j) return;
   const msg = document.getElementById('mensaje-trampa');
   msg.textContent = `${j.nombre}: ${TRAMPA_NOMBRE[tipo] || tipo}`;
+  msg.className = 'trampa-mensaje tipo-' + (tipo || 'desconocido');
   msg.style.display = 'block';
   if (mensajeTrampaTemporizador) clearTimeout(mensajeTrampaTemporizador);
   mensajeTrampaTemporizador = setTimeout(() => { msg.style.display = 'none'; }, 3000);
@@ -659,6 +711,7 @@ socket.on('cofreRecogido', ({ jugadorId, nombre, tipo }) => {
   const quien = nombre || (j ? j.nombre : 'Un jugador');
   const msg = document.getElementById('mensaje-trampa');
   msg.textContent = `${quien} abrió el Cofre Sorpresa y activó ${TRAMPA_NOMBRE[tipo] || tipo} para todos los demás`;
+  msg.className = 'trampa-mensaje tipo-cofre';
   msg.style.display = 'block';
   if (mensajeTrampaTemporizador) clearTimeout(mensajeTrampaTemporizador);
   mensajeTrampaTemporizador = setTimeout(() => { msg.style.display = 'none'; }, 5000);
