@@ -12,6 +12,7 @@ let animFrame;
 let camara = { x: 0, y: 0 };
 let teclas = {};
 let mensajeTrampaTemporizador = null;
+let efectoActivo = null;
 let juegoPausado = false;
 let joinTransitionTimer = null;
 let joinTransitionInterval = null;
@@ -246,7 +247,7 @@ if (btnsJugadores.length && inputMaxJugadores) {
 
 btnUnirseSala.onclick = () => {
   const codigo = inputCodigo.value.trim().toUpperCase();
-  if (!codigo) { mostrarErrorOnline('?? Introduce un c?digo de sala'); return; }
+  if (!codigo) { mostrarErrorOnline('⚠️ Introduce un código de sala'); return; }
   ocultarErrorOnline();
   socket.emit('unirseSala', { nombre: nombreJugador, codigo });
 };
@@ -293,7 +294,7 @@ socket.on('errorSala', (msg) => {
   limpiarJoinTransition();
   pendingJoin = null;
   if (views.joinTransition.classList.contains('active')) mostrarView('online');
-  mostrarErrorOnline(msg || '?? C?digo incorrecto: no existe ninguna sala con ese c?digo');
+  mostrarErrorOnline(msg || '⚠️ Código incorrecto: no existe ninguna sala con ese código');
 });
 
 // VISTA 3: LOBBY
@@ -309,6 +310,7 @@ if (selectDificultadLobby) {
 
 function scrollCarruselLobby(delta) {
   const track = document.getElementById('carousel-lobby-track');
+  if (!track) return;
   track.scrollTo({ left: track.scrollLeft + delta, behavior: 'smooth' });
 }
 
@@ -319,6 +321,21 @@ function mostrarPanelDificultadLobby() {
   if (codigoBox) codigoBox.style.display = modoBots ? 'none' : 'flex';
 }
 
+function actualizarTarjetaLocalLobby() {
+  if (!personajeSeleccionado) return;
+  const grid = document.getElementById('jugadores-grid');
+  if (!grid) return;
+  const cards = grid.querySelectorAll('.jugador-card');
+  cards.forEach(card => {
+    const nombreEl = card.querySelector('.nombre-jugador');
+    if (nombreEl && nombreEl.textContent.trim() === nombreJugador) {
+      const av = card.querySelector('.avatar-jugador');
+      const rolEl = card.querySelector('.personaje-jugador');
+      if (av) av.textContent = personajeSeleccionado.avatar;
+      if (rolEl) rolEl.textContent = personajeSeleccionado.rol;
+    }
+  });
+}
 function renderizarCarruselLobby() {
   trackLobby.innerHTML = '';
   mostrarPanelDificultadLobby();
@@ -336,10 +353,17 @@ function renderizarCarruselLobby() {
       indiceCarruselLobby = i;
       personajeSeleccionado = p;
       renderizarCarruselLobby();
-      socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: p.nombre });
+      actualizarTarjetaLocalLobby();
+      setTimeout(() => {
+        const track = document.getElementById('carousel-lobby-track');
+        const el = track ? track.children[indiceCarruselLobby] : null;
+        if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }, 0);
+      if (salaActual) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: p.nombre });
     };
     trackLobby.appendChild(card);
   });
+  actualizarTarjetaLocalLobby();
 }
 
 window.estadoJugadoresLobby = [];
@@ -377,15 +401,25 @@ document.getElementById('carousel-lobby-prev').onclick = () => {
   indiceCarruselLobby = (indiceCarruselLobby - 1 + PERSONAJES.length) % PERSONAJES.length;
   personajeSeleccionado = PERSONAJES[indiceCarruselLobby];
   renderizarCarruselLobby();
-  scrollCarruselLobby(-130);
-  socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: personajeSeleccionado.nombre });
+  actualizarTarjetaLocalLobby();
+  setTimeout(() => {
+    const track = document.getElementById('carousel-lobby-track');
+    const el = track ? track.children[indiceCarruselLobby] : null;
+    if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, 0);
+  if (salaActual) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: personajeSeleccionado.nombre });
 };
 document.getElementById('carousel-lobby-next').onclick = () => {
   indiceCarruselLobby = (indiceCarruselLobby + 1) % PERSONAJES.length;
   personajeSeleccionado = PERSONAJES[indiceCarruselLobby];
   renderizarCarruselLobby();
-  scrollCarruselLobby(130);
-  socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: personajeSeleccionado.nombre });
+  actualizarTarjetaLocalLobby();
+  setTimeout(() => {
+    const track = document.getElementById('carousel-lobby-track');
+    const el = track ? track.children[indiceCarruselLobby] : null;
+    if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, 0);
+  if (salaActual) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: personajeSeleccionado.nombre });
 };
 
 const btnListo = document.getElementById('btn-listo-lobby');
@@ -485,26 +519,48 @@ btnJuegoPausar && btnJuegoPausar.addEventListener('click', () => {
 socket.on('partidaPausada', () => { juegoPausado = true; actualizarIconoPausa(); });
 socket.on('partidaReanudada', () => { juegoPausado = false; actualizarIconoPausa(); });
 
-socket.on('comenzarJuego', ({ mapa, jugadores }) => {
-  mapaActual = mapa;
-  estadoJuegoActual = {};
-  jugadores.forEach(j => { estadoJuegoActual[j.id] = j; });
-  mostrarView('game');
-  mostrarPanelJuego(true);
-  canvas = document.getElementById('canvas-juego');
-  ctx = canvas.getContext('2d');
-  minimapa = document.getElementById('minimapa');
-  mCtx = minimapa.getContext('2d');
-  resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
-  window.addEventListener('keydown', e => {
-    teclas[e.key] = true;
+  socket.on('comenzarJuego', ({ mapa, jugadores }) => {
+    mapaActual = mapa;
+    estadoJuegoActual = {};
+    jugadores.forEach(j => { estadoJuegoActual[j.id] = j; });
+    mostrarView('game');
+    mostrarPanelJuego(true);
+    // Evitar foco que bloquee teclado
+    try { document.activeElement && document.activeElement.blur && document.activeElement.blur(); } catch (e) {}
+    canvas = document.getElementById('canvas-juego');
+    ctx = canvas.getContext('2d');
+    minimapa = document.getElementById('minimapa');
+    mCtx = minimapa.getContext('2d');
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+  // Movimiento: solo W,A,S,D (e.code + e.key)
+  function onKeyDownJuego(e) {
+    const k = (e.key || '').toLowerCase();
+    const code = e.code;
+    if (code === 'KeyW' || k === 'w') { teclas['KeyW'] = true; teclas['w'] = true; }
+    if (code === 'KeyA' || k === 'a') { teclas['KeyA'] = true; teclas['a'] = true; }
+    if (code === 'KeyS' || k === 's') { teclas['KeyS'] = true; teclas['s'] = true; }
+    if (code === 'KeyD' || k === 'd') { teclas['KeyD'] = true; teclas['d'] = true; }
     const yo = estadoJuegoActual[socket.id];
-    if ((e.key === 'e' || e.key === 'E') && yo && yo.habilidad && !yo.habilidadActiva) {
+    if (code === 'KeyE' && yo && yo.habilidad && !yo.habilidadActiva) {
       socket.emit('usarHabilidad', { codigo: salaActual });
     }
-  });
-  window.addEventListener('keyup', e => { teclas[e.key] = false; });
+  }
+  function onKeyUpJuego(e) {
+    const k = (e.key || '').toLowerCase();
+    const code = e.code;
+    if (code === 'KeyW' || k === 'w') { teclas['KeyW'] = false; teclas['w'] = false; }
+    if (code === 'KeyA' || k === 'a') { teclas['KeyA'] = false; teclas['a'] = false; }
+    if (code === 'KeyS' || k === 's') { teclas['KeyS'] = false; teclas['s'] = false; }
+    if (code === 'KeyD' || k === 'd') { teclas['KeyD'] = false; teclas['d'] = false; }
+  }
+  function onBlurJuego() { teclas = {}; }
+  window.removeEventListener('keydown', onKeyDownJuego);
+  window.removeEventListener('keyup', onKeyUpJuego);
+  window.removeEventListener('blur', onBlurJuego);
+  window.addEventListener('keydown', onKeyDownJuego);
+  window.addEventListener('keyup', onKeyUpJuego);
+  window.addEventListener('blur', onBlurJuego);
   bucleJuego();
 });
 
@@ -600,26 +656,30 @@ function bucleJuego() {
       }
     });
 
-    Object.values(estadoJuegoActual).forEach(j => {
-      ctx.fillStyle = j.color;
-      ctx.beginPath();
-      ctx.arc(j.x, j.y, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      // Nombre superior: nombre real del humano / rol del bot (sin nombre de personaje predefinido)
-      const etiqueta = j.bot ? (j.rol || j.nombre) : j.nombre;
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 14px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(etiqueta, j.x, j.y - 22);
-      if (j.id === miId) {
+      Object.values(estadoJuegoActual).forEach(j => {
+        ctx.fillStyle = j.color;
+        ctx.beginPath();
+        ctx.arc(j.x, j.y, 14, 0, Math.PI * 2);
+        ctx.fill();
         ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(j.x - 20, j.y - 20, 40, 40);
-      }
-    });
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        // Aro circular cuando el jugador tiene un efecto de trampa activo
+        if (j.id === miId && efectoActivo && Date.now() < efectoActivo.fin) {
+          ctx.strokeStyle = efectoActivo.color;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(j.x, j.y, 22, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.lineWidth = 3;
+        }
+        // Nombre superior: nombre real del humano / rol del bot (sin nombre de personaje predefinido)
+        const etiqueta = j.bot ? (j.rol || j.nombre) : j.nombre;
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 14px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(etiqueta, j.x, j.y - 22);
+      });
   }
 
   ctx.restore();
@@ -694,6 +754,56 @@ socket.on('contratosPerdidos', ({ jugadorId, contratos }) => {
   if (j) j.contratos = contratos;
 });
 
+const TRAMPA_DATOS = {
+  inspeccion: { dur: 5000, icono: '👮‍♂️', titulo: 'INSPECCIÓN DE TRABAJO', desc: 'Inmovilizado 5s', color: '#f59e0b' },
+  cemento: { dur: 4000, icono: '🥣', titulo: 'CEMENTO FRESCO', desc: 'Velocidad al 50% durante 4s', color: '#3b82f6' },
+  multa: { dur: 3000, icono: '💸', titulo: 'MULTA URBANÍSTICA', desc: 'Perdiste contratos', color: '#ef4444' },
+  luz: { dur: 5000, icono: '⚡', titulo: 'CORTE DE LUZ', desc: 'Controles invertidos durante 5s', color: '#8b5cf6' }
+};
+
+function mostrarAvisoTrampa({ tipo, quien, dur, icono, titulo, desc, color }) {
+  const aviso = document.getElementById('aviso-trampa');
+  const iconoEl = document.getElementById('aviso-icono');
+  const tituloEl = document.getElementById('aviso-titulo');
+  const quienEl = document.getElementById('aviso-quien');
+  const contadorEl = document.getElementById('aviso-contador');
+  const segEl = document.getElementById('aviso-segundos');
+  if (!aviso) return;
+  if (iconoEl) iconoEl.textContent = icono || '⚠️';
+  if (tituloEl) tituloEl.textContent = (titulo || tipo) + ' ' + (desc ? '· ' + desc : '');
+  if (quienEl) quienEl.textContent = quien ? 'Afectado: ' + quien : '';
+  aviso.style.borderColor = color || '#fff';
+  aviso.style.display = 'flex';
+  aviso.classList.remove('aviso-oculto');
+  aviso.classList.add('aviso-visible');
+
+  const total = Math.max(1, Math.round((dur || 3000) / 1000));
+  let resto = total;
+  if (segEl) segEl.textContent = resto;
+  if (contadorEl) contadorEl.style.display = 'flex';
+  clearInterval(window.__avisoTrampaInterval);
+  window.__avisoTrampaInterval = setInterval(() => {
+    resto--;
+    if (segEl) segEl.textContent = Math.max(0, resto);
+    if (resto <= 0) {
+      clearInterval(window.__avisoTrampaInterval);
+      window.__avisoTrampaInterval = null;
+      ocultarAvisoTrampa();
+    }
+  }, 1000);
+  setTimeout(() => { ocultarAvisoTrampa(); }, dur || 3000);
+}
+
+function ocultarAvisoTrampa() {
+  const aviso = document.getElementById('aviso-trampa');
+  if (!aviso) return;
+  aviso.classList.remove('aviso-visible');
+  aviso.classList.add('aviso-oculto');
+  setTimeout(() => { aviso.style.display = 'none'; }, 400);
+  clearInterval(window.__avisoTrampaInterval);
+  window.__avisoTrampaInterval = null;
+}
+
 socket.on('trampaPisada', ({ jugadorId, tipo }) => {
   const j = estadoJuegoActual[jugadorId];
   if (!j) return;
@@ -703,6 +813,19 @@ socket.on('trampaPisada', ({ jugadorId, tipo }) => {
   msg.style.display = 'block';
   if (mensajeTrampaTemporizador) clearTimeout(mensajeTrampaTemporizador);
   mensajeTrampaTemporizador = setTimeout(() => { msg.style.display = 'none'; }, 3000);
+
+  const datos = TRAMPA_DATOS[tipo] || {};
+  const esYo = jugadorId === socket.id;
+  if (esYo && datos.dur) {
+    efectoActivo = { tipo, fin: Date.now() + datos.dur, color: datos.color };
+    setTimeout(() => { if (efectoActivo && efectoActivo.tipo === tipo) efectoActivo = null; }, datos.dur);
+  }
+  if (esYo) {
+    mostrarAvisoTrampa({
+      tipo, quien: j.nombre, dur: datos.dur || 3000,
+      icono: datos.icono, titulo: datos.titulo, desc: datos.desc, color: datos.color
+    });
+  }
 });
 
 // Cofre Sorpresa recogido: notificación visible para todos
@@ -715,6 +838,12 @@ socket.on('cofreRecogido', ({ jugadorId, nombre, tipo }) => {
   msg.style.display = 'block';
   if (mensajeTrampaTemporizador) clearTimeout(mensajeTrampaTemporizador);
   mensajeTrampaTemporizador = setTimeout(() => { msg.style.display = 'none'; }, 5000);
+
+  const datos = TRAMPA_DATOS[tipo] || {};
+  mostrarAvisoTrampa({
+    tipo, quien: quien + ' abrió el cofre', dur: 3500,
+    icono: '💎', titulo: 'COFRE SORPRESA', desc: datos.desc || 'Efecto activado para todos', color: '#f59e0b'
+  });
 });
 
 socket.on('cofreCreado', ({ cofreId, x, y }) => {
