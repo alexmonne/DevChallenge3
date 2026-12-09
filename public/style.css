@@ -126,12 +126,8 @@ button {
 .hero-input-group { text-align: left; margin-bottom: 0; }
 .hero-label { display: block; margin-bottom: 0.6rem; font-weight: 800; color: #1E293B; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.6px; }
 .hero-input-wrap { position: relative; }
-.hero-input-icon {
-  position: absolute; left: 18px; top: 50%; transform: translateY(-50%);
-  font-size: 1.25rem; pointer-events: none; z-index: 2;
-}
 .hero-input {
-  width: 100%; height: 64px; padding: 0 20px 0 56px;
+  width: 100%; height: 64px; padding: 0 20px;
   border-radius: 14px; font-size: 1.15rem;
   border: 2px solid #E2E8F0; background: #fff; color: #0F172A;
   transition: border-color .2s, box-shadow .2s, transform .2s;
@@ -149,6 +145,7 @@ button {
   background: #FEE2E2; border: 1px solid #EF4444; color: #B91C1C;
   border-radius: 12px; font-size: 0.9rem; font-weight: 700;
   display: none;
+  width: 100%; text-align: center;
   animation: avisoEntrar 0.3s ease;
 }
 .hero-actions {
@@ -267,12 +264,12 @@ button {
 
 .carousel-container {
   position: relative; display: flex; align-items: center; justify-content: center;
-  gap: 0.75rem; margin-bottom: 1.5rem; width: 100%;
+  gap: 0.75rem; margin-bottom: 1.5rem; width: 100%; overflow: hidden;
 }
 
 .carousel-track {
   display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x mandatory;
-  padding: 1rem 0.75rem; width: min(100%, 860px); max-width: 100%;
+  padding: 1rem 0.75rem; width: calc(100% - 88px); min-width: auto; max-width: none;
   scrollbar-width: none; scroll-behavior: smooth;
 }
 .carousel-btn { position: relative; z-index: 5; pointer-events: auto; flex: 0 0 auto; }
@@ -288,7 +285,7 @@ button {
 .carousel-info { text-align: center; color: var(--color-text-muted); font-weight: 600; }
 
 .personaje-card {
-  min-width: 140px; min-height: 165px; padding: 16px 12px; box-sizing: border-box;
+  width: 130px; min-height: 165px; padding: 16px 12px; box-sizing: border-box;
   scroll-snap-align: center; flex: 0 0 auto;
   background: var(--color-surface); border: 3px solid #ddd;
   border-radius: 24px; text-align: center;
@@ -303,6 +300,28 @@ button {
 }
 .personaje-card.locked {
   opacity: 0.5; border-color: #95a5a6; cursor: not-allowed;
+}
+
+.btn-disabled-ocupado {
+  opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; filter: grayscale(0.6);
+}
+
+.toast-personaje-ocupado {
+  display: none;
+  align-items: center; justify-content: center; gap: 0.5rem;
+  width: 100%; text-align: center;
+  padding: 0.75rem 1.1rem;
+  border-radius: 14px;
+  background: #fdecec;
+  border: 1px solid #c0392b;
+  color: #922b21;
+  font-size: 0.875rem; font-weight: 800;
+  margin-bottom: 0.6rem;
+  animation: avisoEntrar 0.3s ease;
+  box-shadow: var(--shadow);
+}
+.toast-personaje-ocupado.salida {
+  animation: avisoSalir 0.3s ease forwards;
 }
 
 .avatar-badge {
@@ -401,6 +420,22 @@ button {
   border-color: #EF4444; background: #FEF2F2; color: #EF4444;
   box-shadow: 0 0 0 4px rgba(239,68,68,0.12);
 }
+
+.selector-dificultad {
+  display: flex; gap: 0.5rem; margin-top: 8px;
+}
+.btn-dificultad {
+  flex: 1; padding: 0.75rem 1rem; border-radius: 14px;
+  border: 2px solid #ddd; background: #fff; color: var(--color-text);
+  font-weight: 800; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.4px;
+  transition: var(--transition);
+}
+.btn-dificultad:hover { border-color: var(--color-secondary); transform: translateY(-2px); }
+.btn-dificultad.activo { color: #fff; box-shadow: 0 0 0 4px rgba(231,76,60,0.12); }
+.btn-dificultad[data-valor="facil"].activo { background: var(--color-success); border-color: var(--color-success); }
+.btn-dificultad[data-valor="medio"].activo { background: #3b82f6; border-color: #3b82f6; }
+.btn-dificultad[data-valor="dificil"].activo { background: var(--color-accent); border-color: var(--color-accent); }
+.btn-dificultad[data-valor="extremo"].activo { background: var(--color-danger); border-color: var(--color-danger); }
 #input-codigo-sala {
   text-align: center; letter-spacing: 6px; font-weight: 700;
   text-transform: uppercase; font-size: 1.5rem; font-family: monospace;
@@ -433,7 +468,7 @@ button {
   border-radius: 6px; font-size: 0.85rem;
 }
 
-.lobby-content { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 2.85fr); gap: 2.25rem; margin-bottom: 2rem; align-items: start; }
+.lobby-content { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; align-items: start; width: 100%; max-width: 1220px; margin: 0 auto; }
 #view-lobby .container { max-width: 1280px; }
 .lobby-personaje, .lobby-jugadores { min-width: 0; }
 .lobby-jugadores h3 { min-width: 0; }
@@ -452,7 +487,7 @@ button {
 }
 
 .jugadores-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 1.1rem; min-width: 0;
+  display: flex; flex-wrap: wrap; gap: 16px; min-width: 0;
 }
 
 .jugador-card {
@@ -673,12 +708,12 @@ button {
 }
 .aviso-contador #aviso-segundos { color: var(--color-accent); }
 @keyframes avisoEntrar {
-  0% { opacity: 0; transform: translateX(-50%) translateY(-18px) scale(0.95); }
-  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(-10px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 @keyframes avisoSalir {
-  0% { opacity: 1; transform: translateX(-50%) scale(1); }
-  100% { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.95); }
+  0% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-10px); }
 }
 
 

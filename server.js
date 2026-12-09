@@ -530,11 +530,10 @@ io.on('connection', (socket) => {
 
   socket.on('crearSala', ({ nombre, max, dificultad, modoBots }) => {
     const codigo = generarCodigoSala();
-    const p = PERSONAJES[0];
     const dif = DIFICULTADES.find(d => d.id === dificultad);
     const jugador = {
-      id: socket.id, nombre, personaje: p.nombre, rol: p.rol || null,
-      color: p.color, avatar: p.avatar, habilidad: p.habilidad || null,
+      id: socket.id, nombre, personaje: null, rol: null,
+      color: null, avatar: null, habilidad: null,
       habilidadActiva: false, habilidadUsada: 0, listo: false, host: true,
       contratos: 0, x: 0, y: 0, bot: false
     };
@@ -554,10 +553,9 @@ io.on('connection', (socket) => {
     if (!sala) return socket.emit('errorSala', '⚠️ Código incorrecto: no existe ninguna sala con ese código');
     if (sala.jugadores.length >= sala.max) return socket.emit('errorSala', '⚠️ La sala está llena');
     if (sala.estado !== 'lobby') return socket.emit('errorSala', '⚠️ Partida en curso');
-    const p = PERSONAJES[0];
     const jugador = {
-      id: socket.id, nombre, personaje: p.nombre, rol: p.rol || null,
-      color: p.color, avatar: p.avatar, habilidad: p.habilidad || null,
+      id: socket.id, nombre, personaje: null, rol: null,
+      color: null, avatar: null, habilidad: null,
       habilidadActiva: false, habilidadUsada: 0, listo: false, host: false,
       contratos: 0, x: 0, y: 0, bot: false
     };
@@ -601,7 +599,7 @@ io.on('connection', (socket) => {
     const sala = salas[codigo];
     if (!sala) return;
     const jugador = sala.jugadores.find(j => j.id === socket.id);
-    if (jugador && !jugador.bot) {
+    if (jugador && !jugador.bot && jugador.personaje) {
       jugador.listo = !jugador.listo;
       io.to(codigo).emit('actualizarLobby', sala);
     }

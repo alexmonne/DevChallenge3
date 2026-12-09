@@ -22,7 +22,6 @@
           <div class="input-group hero-input-group">
             <label for="input-nombre" class="hero-label">Introduce tu nombre</label>
             <div class="hero-input-wrap">
-              <span class="hero-input-icon">👤</span>
               <input type="text" id="input-nombre" class="hero-input" placeholder="Tu nombre..." maxlength="20">
             </div>
             <div id="nombre-error" class="nombre-error" style="display:none">⚠️ Por favor, introduce tu nombre para empezar a jugar</div>
@@ -100,21 +99,23 @@
             <button id="btn-copiar-codigo" class="btn-copiar">Copiar</button>
           </div>
         </div>
-        <div id="lobby-dificultad" class="lobby-dificultad">
-          <div class="input-group">
-            <label for="select-dificultad-lobby">Nivel de dificultad de los bots</label>
-            <select id="select-dificultad-lobby">
-              <option value="facil">Fácil</option>
-              <option value="medio" selected>Medio</option>
-              <option value="dificil">Difícil</option>
-              <option value="extremo">Extremo</option>
-            </select>
+          <div id="lobby-dificultad" class="lobby-dificultad">
+            <div class="input-group">
+              <label for="select-dificultad-lobby">Nivel de dificultad de los bots</label>
+              <div class="selector-dificultad" role="radiogroup" aria-label="Nivel de dificultad de los bots">
+                <button type="button" class="btn-dificultad activo" data-valor="facil">Fácil</button>
+                <button type="button" class="btn-dificultad" data-valor="medio">Medio</button>
+                <button type="button" class="btn-dificultad" data-valor="dificil">Difícil</button>
+                <button type="button" class="btn-dificultad" data-valor="extremo">Extremo</button>
+              </div>
+              <input type="hidden" id="select-dificultad-lobby" value="medio">
+            </div>
+            <p class="mensaje-bots">Selecciona el nivel de dificultad y pulsa <strong>INICIAR PARTIDA</strong> para comenzar la partida.</p>
           </div>
-          <p class="mensaje-bots">Selecciona el nivel de dificultad y pulsa <strong>INICIAR PARTIDA</strong> para comenzar la partida.</p>
-        </div>
         <div class="lobby-content">
           <div class="lobby-personaje">
             <h3>Tu personaje</h3>
+            <div id="toast-personaje-ocupado" class="toast-personaje-ocupado">⚠️ Ese personaje ya está ocupado por otro jugador</div>
             <div class="carousel-container">
               <button id="carousel-lobby-prev" class="carousel-btn prev">‹</button>
               <div class="carousel-track" id="carousel-lobby-track"></div>

@@ -17,6 +17,7 @@ let juegoPausado = false;
 let joinTransitionTimer = null;
 let joinTransitionInterval = null;
 let errorOnlineTimer = null;
+let personajeOcupadoTimer = null;
 let pendingJoin = null;
 
 // Personajes: nombre interno = identificador, rol = cargo que se muestra, avatar único y sin repetir
@@ -212,7 +213,6 @@ btnJugarBots.addEventListener('click', () => {
   nombreJugador = nombre;
   resetEstadoClienteSala();
   modoBots = true;
-  personajeSeleccionado = PERSONAJES[0];
   socket.emit('crearSala', { nombre: nombreJugador, max: 10, dificultad: selectDificultadLobby?.value || 'medio', modoBots: true });
 });
 
@@ -256,9 +256,8 @@ socket.on('salaCreada', ({ codigo, jugador, modoBots: esBots }) => {
   salaActual = codigo;
   soyHost = true;
   modoBots = !!esBots;
-  personajeSeleccionado = PERSONAJES.find(p => p.nombre === jugador.personaje) || PERSONAJES[0];
-  indiceCarruselLobby = Math.max(0, PERSONAJES.findIndex(p => p.nombre === personajeSeleccionado.nombre));
-  if (modoBots) socket.emit('elegirPersonaje', { codigo, nombrePersonaje: personajeSeleccionado.nombre });
+  personajeSeleccionado = jugador.personaje ? PERSONAJES.find(p => p.nombre === jugador.personaje) : null;
+  indiceCarruselLobby = personajeSeleccionado ? Math.max(0, PERSONAJES.findIndex(p => p.nombre === personajeSeleccionado.nombre)) : 0;
   renderizarCarruselLobby();
   mostrarView('lobby');
 });
@@ -267,7 +266,7 @@ function aplicarSalaUnida({ codigo, jugador }) {
   salaActual = codigo;
   soyHost = false;
   modoBots = false;
-  personajeSeleccionado = PERSONAJES.find(p => p.nombre === jugador.personaje) || PERSONAJES[0];
+  personajeSeleccionado = jugador.personaje ? PERSONAJES.find(p => p.nombre === jugador.personaje) : null;
   const codigoDisplay = document.getElementById('display-codigo-sala');
   if (codigoDisplay) codigoDisplay.textContent = codigo;
   renderizarCarruselLobby();
@@ -302,9 +301,18 @@ let indiceCarruselLobby = 0;
 const trackLobby = document.getElementById('carousel-lobby-track');
 const selectDificultadLobby = document.getElementById('select-dificultad-lobby');
 
-if (selectDificultadLobby) {
-  selectDificultadLobby.addEventListener('change', () => {
-    socket.emit('elegirDificultad', { codigo: salaActual, dificultad: selectDificultadLobby.value });
+const btnsDificultad = document.querySelectorAll('.btn-dificultad');
+const inputDificultadLobby = document.getElementById('select-dificultad-lobby');
+if (btnsDificultad.length && inputDificultadLobby) {
+  btnsDificultad.forEach(b => {
+    b.addEventListener('click', () => {
+      btnsDificultad.forEach(x => {
+        x.classList.remove('activo'); x.setAttribute('aria-pressed', 'false');
+      });
+      b.classList.add('activo'); b.setAttribute('aria-pressed', 'true');
+      inputDificultadLobby.value = b.dataset.valor;
+      if (salaActual) socket.emit('elegirDificultad', { codigo: salaActual, dificultad: b.dataset.valor });
+    });
   });
 }
 
@@ -322,7 +330,6 @@ function mostrarPanelDificultadLobby() {
 }
 
 function actualizarTarjetaLocalLobby() {
-  if (!personajeSeleccionado) return;
   const grid = document.getElementById('jugadores-grid');
   if (!grid) return;
   const cards = grid.querySelectorAll('.jugador-card');
@@ -331,18 +338,33 @@ function actualizarTarjetaLocalLobby() {
     if (nombreEl && nombreEl.textContent.trim() === nombreJugador) {
       const av = card.querySelector('.avatar-jugador');
       const rolEl = card.querySelector('.personaje-jugador');
-      if (av) av.textContent = personajeSeleccionado.avatar;
-      if (rolEl) rolEl.textContent = personajeSeleccionado.rol;
+      const estadoEl = card.querySelector('.estado-listado');
+      const ocupado = personajeSeleccionado && personajeEstaOcupado(personajeSeleccionado.nombre);
+      if (!personajeSeleccionado) {
+        if (av) av.textContent = '❓';
+        if (rolEl) { rolEl.textContent = 'Sin personaje elegido'; rolEl.style.color = ''; rolEl.style.fontWeight = ''; }
+        if (estadoEl) { estadoEl.textContent = '❌ Esperando'; estadoEl.className = 'estado-listado no-listado'; }
+      } else if (ocupado) {
+        if (av) av.textContent = '🚫';
+        if (rolEl) { rolEl.textContent = 'Personaje ocupado'; rolEl.style.color = '#c0392b'; rolEl.style.fontWeight = '700'; }
+        if (estadoEl) { estadoEl.textContent = '🚫 Personaje ocupado'; estadoEl.className = 'estado-listado no-listado'; estadoEl.style.color = '#c0392b'; }
+      } else {
+        if (av) av.textContent = personajeSeleccionado.avatar;
+        if (rolEl) { rolEl.textContent = personajeSeleccionado.rol; rolEl.style.color = ''; rolEl.style.fontWeight = ''; }
+        if (estadoEl) { estadoEl.style.color = ''; }
+      }
     }
   });
 }
 function renderizarCarruselLobby() {
   trackLobby.innerHTML = '';
   mostrarPanelDificultadLobby();
+  const tieneSeleccion = !!personajeSeleccionado;
   PERSONAJES.forEach((p, i) => {
     const ocupado = window.estadoJugadoresLobby && window.estadoJugadoresLobby.some(j => j.personaje === p.nombre && j.nombre !== nombreJugador);
+    const esSeleccionado = tieneSeleccion && i === indiceCarruselLobby;
     const card = document.createElement('div');
-    card.className = `personaje-card ${i === indiceCarruselLobby ? 'selected' : ''} ${ocupado ? 'locked' : ''}`;
+    card.className = `personaje-card ${esSeleccionado ? 'selected' : ''} ${ocupado ? 'locked' : ''}`;
     card.innerHTML = `
       <span class="avatar-badge">${p.avatar}</span>
       <div class="nombre-personaje">${p.rol}</div>
@@ -350,10 +372,13 @@ function renderizarCarruselLobby() {
       ${ocupado ? '<div style="color:#c0392b;font-size:0.75rem;margin-top:0.25rem">Ocupado</div>' : ''}
     `;
     if (!ocupado) card.onclick = () => {
+      personajeSeleccionadoAnterior = personajeSeleccionado;
       indiceCarruselLobby = i;
       personajeSeleccionado = p;
+      desmarcarListoSiCambiaPersonaje();
       renderizarCarruselLobby();
       actualizarTarjetaLocalLobby();
+      actualizarEstadoBotonListo();
       setTimeout(() => {
         const track = document.getElementById('carousel-lobby-track');
         const el = track ? track.children[indiceCarruselLobby] : null;
@@ -364,6 +389,7 @@ function renderizarCarruselLobby() {
     trackLobby.appendChild(card);
   });
   actualizarTarjetaLocalLobby();
+  actualizarEstadoBotonListo();
 }
 
 window.estadoJugadoresLobby = [];
@@ -372,6 +398,13 @@ socket.on('actualizarLobby', (sala) => {
   window.estadoJugadoresLobby = sala.jugadores;
   modoBots = !!sala.modoBots;
   mostrarPanelDificultadLobby();
+
+  const yo = sala.jugadores.find(j => j.nombre === nombreJugador);
+  if (yo) {
+    personajeSeleccionado = yo.personaje ? PERSONAJES.find(p => p.nombre === yo.personaje) : null;
+    indiceCarruselLobby = personajeSeleccionado ? Math.max(0, PERSONAJES.findIndex(p => p.nombre === personajeSeleccionado.nombre)) : 0;
+  }
+
   const grid = document.getElementById('jugadores-grid');
   grid.innerHTML = '';
   const codigoDisplay = document.getElementById('display-codigo-sala');
@@ -384,9 +417,9 @@ socket.on('actualizarLobby', (sala) => {
     const estado = j.listo ? 'listo' : 'no-listado';
     const icono = j.listo ? '✅' : '❌';
     card.innerHTML = `
-      <span class="avatar-jugador">${j.avatar}</span>
+      <span class="avatar-jugador">${j.avatar || '❓'}</span>
       <div class="nombre-jugador">${j.nombre}</div>
-      <div class="personaje-jugador">${j.rol}</div>
+      <div class="personaje-jugador">${j.rol || 'Sin personaje elegido'}</div>
       <div class="estado-listado ${estado}">${icono} ${j.listo ? 'Listo' : 'Esperando'}</div>
     `;
     grid.appendChild(card);
@@ -395,35 +428,92 @@ socket.on('actualizarLobby', (sala) => {
   if (btnIniciar) {
     btnIniciar.disabled = !soyHost || sala.jugadores.some(j => !j.listo && !j.bot);
   }
+  actualizarEstadoBotonListo();
 });
 
 document.getElementById('carousel-lobby-prev').onclick = () => {
-  indiceCarruselLobby = (indiceCarruselLobby - 1 + PERSONAJES.length) % PERSONAJES.length;
-  personajeSeleccionado = PERSONAJES[indiceCarruselLobby];
+  let nuevoIndice;
+  if (!personajeSeleccionado) {
+    nuevoIndice = PERSONAJES.length - 1;
+  } else {
+    nuevoIndice = (indiceCarruselLobby - 1 + PERSONAJES.length) % PERSONAJES.length;
+  }
+  const nuevoPersonaje = PERSONAJES[nuevoIndice];
+  personajeSeleccionadoAnterior = personajeSeleccionado;
+  indiceCarruselLobby = nuevoIndice;
+  personajeSeleccionado = nuevoPersonaje;
+  desmarcarListoSiCambiaPersonaje();
   renderizarCarruselLobby();
   actualizarTarjetaLocalLobby();
+  actualizarEstadoBotonListo();
   setTimeout(() => {
     const track = document.getElementById('carousel-lobby-track');
     const el = track ? track.children[indiceCarruselLobby] : null;
     if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   }, 0);
-  if (salaActual) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: personajeSeleccionado.nombre });
+  if (salaActual && !personajeEstaOcupado(nuevoPersonaje.nombre)) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: nuevoPersonaje.nombre });
 };
 document.getElementById('carousel-lobby-next').onclick = () => {
-  indiceCarruselLobby = (indiceCarruselLobby + 1) % PERSONAJES.length;
-  personajeSeleccionado = PERSONAJES[indiceCarruselLobby];
+  let nuevoIndice;
+  if (!personajeSeleccionado) {
+    nuevoIndice = 0;
+  } else {
+    nuevoIndice = (indiceCarruselLobby + 1) % PERSONAJES.length;
+  }
+  const nuevoPersonaje = PERSONAJES[nuevoIndice];
+  personajeSeleccionadoAnterior = personajeSeleccionado;
+  indiceCarruselLobby = nuevoIndice;
+  personajeSeleccionado = nuevoPersonaje;
+  desmarcarListoSiCambiaPersonaje();
   renderizarCarruselLobby();
   actualizarTarjetaLocalLobby();
+  actualizarEstadoBotonListo();
   setTimeout(() => {
     const track = document.getElementById('carousel-lobby-track');
     const el = track ? track.children[indiceCarruselLobby] : null;
     if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   }, 0);
-  if (salaActual) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: personajeSeleccionado.nombre });
+  if (salaActual && !personajeEstaOcupado(nuevoPersonaje.nombre)) socket.emit('elegirPersonaje', { codigo: salaActual, nombrePersonaje: nuevoPersonaje.nombre });
 };
 
 const btnListo = document.getElementById('btn-listo-lobby');
 let listo = false;
+let personajeSeleccionadoAnterior = null;
+
+function personajeEstaOcupado(nombre) {
+  if (!nombre) return false;
+  return window.estadoJugadoresLobby && window.estadoJugadoresLobby.some(j => j.personaje === nombre && j.nombre !== nombreJugador);
+}
+
+function actualizarEstadoBotonListo() {
+  const btn = document.getElementById('btn-listo-lobby');
+  const elAviso = document.getElementById('toast-personaje-ocupado');
+  const sinPersonaje = !personajeSeleccionado;
+  const ocupado = personajeSeleccionado && personajeEstaOcupado(personajeSeleccionado.nombre);
+  if (btn) {
+    if (sinPersonaje || ocupado) { btn.disabled = true; btn.classList.add('btn-disabled-ocupado'); }
+    else { btn.disabled = false; btn.classList.remove('btn-disabled-ocupado'); }
+  }
+  if (elAviso) {
+    if (ocupado) {
+      elAviso.textContent = '⚠️ Este personaje ya está elegido por otro jugador. Selecciona uno libre para continuar';
+      elAviso.style.display = 'flex';
+      elAviso.classList.remove('salida');
+    } else {
+      elAviso.style.display = 'none';
+      elAviso.classList.add('salida');
+    }
+  }
+}
+
+function desmarcarListoSiCambiaPersonaje() {
+  if (!listo) return;
+  listo = false;
+  const btn = document.getElementById('btn-listo-lobby');
+  if (btn) { btn.textContent = '❌ NO LISTO'; btn.className = 'btn btn-outline'; }
+  if (salaActual) socket.emit('toggleListo', { codigo: salaActual });
+}
+
 btnListo.onclick = () => {
   listo = !listo;
   btnListo.textContent = listo ? '✅ LISTO' : '❌ NO LISTO';
@@ -909,7 +999,27 @@ socket.on('jugadorDesconectado', (id) => {
 });
 
 socket.on('personajeOcupado', (nombre) => {
-  alert(`El personaje ${nombre} ya está ocupado por otro jugador`);
+  personajeSeleccionado = personajeSeleccionadoAnterior;
+  if (personajeSeleccionado) {
+    indiceCarruselLobby = Math.max(0, PERSONAJES.findIndex(p => p.nombre === personajeSeleccionado.nombre));
+  } else {
+    indiceCarruselLobby = 0;
+  }
+  renderizarCarruselLobby();
+  actualizarTarjetaLocalLobby();
+  actualizarEstadoBotonListo();
 });
+
+function mostrarToastPersonajeOcupado() {
+  const el = document.getElementById('toast-personaje-ocupado');
+  if (!el) return;
+  el.style.display = 'flex';
+  el.classList.remove('salida');
+  clearTimeout(personajeOcupadoTimer);
+  personajeOcupadoTimer = setTimeout(() => {
+    el.classList.add('salida');
+    setTimeout(() => { el.style.display = 'none'; el.classList.remove('salida'); }, 300);
+  }, 3000);
+}
 
 renderizarCarruselBots();
