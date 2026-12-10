@@ -20,6 +20,12 @@ let errorOnlineTimer = null;
 let personajeOcupadoTimer = null;
 let pendingJoin = null;
 
+// Seguimiento del momento en que cada jugador alcanza cada cantidad de contratos (desempate por quien llegó primero)
+// id -> { [cantidadContratos]: timestamp }
+const tiempoAlcanzadoContratos = {};
+// id -> ultima cantidad de contratos vista
+const contratosPreviosPorId = {};
+
 // Personajes: nombre interno = identificador, rol = cargo que se muestra, avatar único y sin repetir
 const PERSONAJES = [
   { nombre: 'Severo', rol: 'Arquitecto Jefe', color: '#2ecc71', avatar: '🏗️' },
@@ -296,6 +302,14 @@ socket.on('errorSala', (msg) => {
   mostrarErrorOnline(msg || '⚠️ Código incorrecto: no existe ninguna sala con ese código');
 });
 
+socket.on('errorInicioPartida', (msg) => {
+  const el = asegurarAvisoMinJugadoresOnline();
+  if (el) {
+    el.textContent = msg || '👥 Se necesitan al menos 2 jugadores reales en la sala para iniciar la partida';
+    el.style.display = 'block';
+  }
+});
+
 // VISTA 3: LOBBY
 let indiceCarruselLobby = 0;
 const trackLobby = document.getElementById('carousel-lobby-track');
@@ -394,6 +408,39 @@ function renderizarCarruselLobby() {
 
 window.estadoJugadoresLobby = [];
 
+function asegurarAvisoMinJugadoresOnline() {
+  let el = document.getElementById('aviso-min-jugadores-online');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'aviso-min-jugadores-online';
+    const row = document.querySelector('.lobby-actions-row');
+    if (row) {
+      el.style.gridColumn = '1 / -1';
+      el.style.textAlign = 'center';
+      el.style.marginTop = '0.5rem';
+      row.appendChild(el);
+    }
+  }
+  return el;
+}
+
+function actualizarAvisoMinJugadoresOnline(sala) {
+  const el = asegurarAvisoMinJugadoresOnline();
+  if (!sala || sala.modoBots) {
+    if (el) el.style.display = 'none';
+    return;
+  }
+  const humanos = (sala ? sala.jugadores : []).filter(j => !j.bot);
+  if (humanos.length < 2) {
+    if (el) {
+      el.textContent = '👥 Se necesitan al menos 2 jugadores reales en la sala para iniciar la partida';
+      el.style.display = 'block';
+    }
+  } else if (el) {
+    el.style.display = 'none';
+  }
+}
+
 socket.on('actualizarLobby', (sala) => {
   window.estadoJugadoresLobby = sala.jugadores;
   modoBots = !!sala.modoBots;
@@ -426,9 +473,16 @@ socket.on('actualizarLobby', (sala) => {
   });
   const btnIniciar = document.getElementById('btn-iniciar-partida-host');
   if (btnIniciar) {
-    btnIniciar.disabled = !soyHost || sala.jugadores.some(j => !j.listo && !j.bot);
+    if (modoBots) {
+      btnIniciar.disabled = !soyHost || sala.jugadores.some(j => !j.listo && !j.bot);
+    } else {
+      const humanos = sala.jugadores.filter(j => !j.bot);
+      const todosListos = humanos.every(j => j.personaje && j.listo);
+      btnIniciar.disabled = !soyHost || humanos.length < 2 || !todosListos;
+    }
   }
   actualizarEstadoBotonListo();
+  actualizarAvisoMinJugadoresOnline(sala);
 });
 
 document.getElementById('carousel-lobby-prev').onclick = () => {
@@ -609,9 +663,70 @@ btnJuegoPausar && btnJuegoPausar.addEventListener('click', () => {
 socket.on('partidaPausada', () => { juegoPausado = true; actualizarIconoPausa(); });
 socket.on('partidaReanudada', () => { juegoPausado = false; actualizarIconoPausa(); });
 
+function registrarAvanceContratos(jugadores) {
+  const ahora = Date.now();
+  for (const j of jugadores) {
+    const prev = contratosPreviosPorId[j.id] ?? 0;
+    const actual = j.contratos || 0;
+    if (actual > prev) {
+      if (!tiempoAlcanzadoContratos[j.id]) tiempoAlcanzadoContratos[j.id] = {};
+      for (let n = prev + 1; n <= actual; n++) {
+        if (tiempoAlcanzadoContratos[j.id][n] === undefined) {
+          tiempoAlcanzadoContratos[j.id][n] = ahora;
+        }
+      }
+    }
+    contratosPreviosPorId[j.id] = actual;
+  }
+}
+
+function calcularPosicion() {
+  const miId = socket.id;
+  const yo = estadoJuegoActual[miId];
+  if (!yo) return { pos: null, total: 0 };
+  const lista = Object.values(estadoJuegoActual);
+  const total = lista.length;
+  // Orden: contratos descendente. Desempate: quien alcanzó esa cifra antes sube arriba.
+  // Array.prototype.sort es estable, empates totales mantienen orden sin saltos bruscos.
+  const orden = [...lista].sort((a, b) => {
+    const ca = a.contratos || 0;
+    const cb = b.contratos || 0;
+    if (cb !== ca) return cb - ca;
+    const ta = (tiempoAlcanzadoContratos[a.id] && tiempoAlcanzadoContratos[a.id][ca]) || 0;
+    const tb = (tiempoAlcanzadoContratos[b.id] && tiempoAlcanzadoContratos[b.id][cb]) || 0;
+    if (ta && tb) return ta - tb;
+    if (ta && !tb) return -1;
+    if (!ta && tb) return 1;
+    return 0;
+  });
+  const idx = orden.findIndex(j => j.id === miId);
+  return { pos: idx >= 0 ? idx + 1 : null, total };
+}
+
+function actualizarHUDPosicion() {
+  const { pos, total } = calcularPosicion();
+  const el = document.getElementById('hud-posicion');
+  if (!el) return;
+  if (pos === null || total === 0) {
+    el.textContent = '—';
+    el.classList.remove('posicion-lider');
+    return;
+  }
+  el.textContent = `${pos}º / ${total}`;
+  if (pos === 1) {
+    el.classList.add('posicion-lider');
+  } else {
+    el.classList.remove('posicion-lider');
+  }
+}
+
   socket.on('comenzarJuego', ({ mapa, jugadores }) => {
     mapaActual = mapa;
     estadoJuegoActual = {};
+    // Reset del seguimiento de posiciones para la nueva partida
+    Object.keys(tiempoAlcanzadoContratos).forEach(k => delete tiempoAlcanzadoContratos[k]);
+    Object.keys(contratosPreviosPorId).forEach(k => delete contratosPreviosPorId[k]);
+    registrarAvanceContratos(jugadores);
     jugadores.forEach(j => { estadoJuegoActual[j.id] = j; });
     mostrarView('game');
     mostrarPanelJuego(true);
@@ -660,6 +775,7 @@ function resizeCanvas() {
 }
 
 socket.on('estadoJuego', ({ jugadores, contratos, trampas, cofres }) => {
+  registrarAvanceContratos(jugadores);
   estadoJuegoActual = {};
   jugadores.forEach(j => { estadoJuegoActual[j.id] = j; });
   if (mapaActual) {
@@ -780,6 +896,8 @@ function bucleJuego() {
     const hudHab = document.getElementById('hud-habilidad');
     if (hudHab) hudHab.textContent = yo.habilidad ? (yo.habilidadActiva ? '· ' + yo.habilidad.nombre : yo.habilidad.nombre + ' ✓') : '';
   }
+
+  actualizarHUDPosicion();
 
   const escala = 150 / 2400;
   mCtx.clearRect(0, 0, 150, 150);

@@ -748,6 +748,11 @@ button {
 .hud-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: var(--color-text-muted); font-weight: 600; }
 .hud-valor { font-size: 1.25rem; font-weight: 800; color: var(--color-primary); }
 
+.hud-valor.posicion-lider {
+  color: #f1c40f;
+  text-shadow: 0 0 10px rgba(241, 196, 15, 0.7), 0 0 4px rgba(241, 196, 15, 0.4);
+}
+
 .minimapa-container {
   position: absolute; bottom: 1rem; right: 1rem;
   background: rgba(0,0,0,0.6); border: 2px solid rgba(255,255,255,0.5);

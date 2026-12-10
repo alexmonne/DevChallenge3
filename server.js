@@ -610,34 +610,48 @@ io.on('connection', (socket) => {
     if (!sala || sala.host !== socket.id) return;
     if (sala.estado !== 'lobby') return;
 
+    if (!sala.modoBots) {
+      const humanos = sala.jugadores.filter(j => !j.bot);
+      if (humanos.length < 2) {
+        return socket.emit('errorInicioPartida', '👥 Se necesitan al menos 2 jugadores reales en la sala para iniciar la partida');
+      }
+      if (humanos.some(j => !j.personaje || !j.listo)) {
+        return socket.emit('errorInicioPartida', 'Todos los jugadores conectados deben tener un personaje seleccionado y estar listos para iniciar');
+      }
+    }
+
     const dif = DIFICULTADES.find(d => d.id === dificultad);
     if (dif) sala.dificultad = dif.id;
 
-    const maxBots = Math.min(sala.max, 10);
-    while (sala.jugadores.filter(j => !j.bot).length < maxBots) {
-      const ocupados = sala.jugadores.map(j => j.personaje);
-      const libres = PERSONAJES.filter(p => !ocupados.includes(p.nombre));
-      if (libres.length === 0) break;
-      const p = libres[Math.floor(Math.random() * libres.length)];
-      sala.jugadores.push({
-        id: 'bot_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
-        nombre: p.rol, personaje: p.nombre, rol: p.rol || null,
-        color: p.color, avatar: p.avatar, habilidad: p.habilidad || null,
-        habilidadActiva: false, habilidadUsada: 0, listo: true, host: false,
-        contratos: 0, x: 0, y: 0, bot: true,
-        dirX: 0, dirY: 0, cambiarDir: 0, ultimoX: 0, ultimoY: 0, ultimoMove: 0
-      });
+    if (sala.modoBots) {
+      const maxBots = Math.min(sala.max, 10);
+      while (sala.jugadores.filter(j => !j.bot).length < maxBots) {
+        const ocupados = sala.jugadores.map(j => j.personaje);
+        const libres = PERSONAJES.filter(p => !ocupados.includes(p.nombre));
+        if (libres.length === 0) break;
+        const p = libres[Math.floor(Math.random() * libres.length)];
+        sala.jugadores.push({
+          id: 'bot_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+          nombre: p.rol, personaje: p.nombre, rol: p.rol || null,
+          color: p.color, avatar: p.avatar, habilidad: p.habilidad || null,
+          habilidadActiva: false, habilidadUsado: 0, listo: true, host: false,
+          contratos: 0, x: 0, y: 0, bot: true,
+          dirX: 0, dirY: 0, cambiarDir: 0, ultimoX: 0, ultimoY: 0, ultimoMove: 0
+        });
+      }
     }
+
+    const jugadoresTablero = sala.modoBots ? sala.jugadores : sala.jugadores.filter(j => !j.bot);
 
     sala.estado = 'reglas';
     sala.partida = {
-      mapa: generarMapa(sala.jugadores.length), spawnsAsignados: {},
+      mapa: generarMapa(jugadoresTablero.length), spawnsAsignados: {},
       contratosRecogidos: {}, fin: false, ganador: null,
       tiempoInicio: Date.now(), pausada: false,
       ultimoSpawnContrato: 0, intervaloSpawnContrato: 12000
     };
 
-    sala.jugadores.forEach((j, i) => {
+    jugadoresTablero.forEach((j, i) => {
       const spawn = sala.partida.mapa.spawns[i % sala.partida.mapa.spawns.length];
       sala.partida.spawnsAsignados[j.id] = { x: spawn.x, y: spawn.y };
       j.x = spawn.x; j.y = spawn.y; j.contratos = 0;
