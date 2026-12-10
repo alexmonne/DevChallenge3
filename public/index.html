@@ -135,64 +135,97 @@
         <div id="mensaje-error-lobby" class="error-message"></div>
       </div>
     </section>
-
     <section id="view-rules" class="view">
       <div class="rules-wrap">
         <div class="rules-container">
           <header class="rules-header">
+            <div class="rules-badge">MANUAL DE OBRA</div>
             <h2 class="view-title rules-title">Reglas del Juego</h2>
+            <p class="rules-subtitle">Objetivo, controles y sabotajes antes de entrar al tablero</p>
           </header>
-          <div class="rules-content">
-            <section class="rules-section rules-block">
-              <h3 class="rules-block-title">Objetivo</h3>
-              <p>Recoge <strong>20 Contratos de Obra (📄)</strong> de los 50 repartidos por el mapa. ¡El primero en llegar a 20 gana!</p>
+
+          <div class="rules-top-row">
+            <section class="rules-block rules-block-objetivo">
+              <div class="rules-block-head">
+                <span class="rules-icon rules-icon-objetivo">📄</span>
+                <h3 class="rules-block-title">Objetivo</h3>
+              </div>
+              <p class="rules-objetivo-text">Recoge <span class="rules-goal-number">20</span> <strong>Contratos de Obra</strong> de los 50 repartidos por el mapa.</p>
+              <p class="rules-objetivo-note">¡El primero en llegar a 20 gana!</p>
             </section>
-            <section class="rules-section rules-block">
-              <h3 class="rules-block-title">Controles</h3>
-              <p>Teclas <strong>W, A, S, D</strong> para moverte.</p>
-            </section>
-            <section class="rules-section rules-block">
-              <h3 class="rules-block-title">Trampas</h3>
-              <div class="trampas-grid">
-                <div class="trampa-item">
-                  <span class="trampa-emoji">👮‍♂️</span>
-                  <div>
-                    <strong>Inspección de Trabajo</strong>
-                    <p>Te inmoviliza durante 5 segundos.</p>
-                  </div>
-                </div>
-                <div class="trampa-item">
-                  <span class="trampa-emoji">🥣</span>
-                  <div>
-                    <strong>Cemento Fresco</strong>
-                    <p>Reduce tu velocidad al 50% durante 4 segundos.</p>
-                  </div>
-                </div>
-                <div class="trampa-item">
-                  <span class="trampa-emoji">💸</span>
-                  <div>
-                    <strong>Multa Urbanística</strong>
-                    <p>Resta 4 contratos (sin bajar de 0, y los contratos restados reaparecen en el mapa).</p>
-                  </div>
-                </div>
-                <div class="trampa-item">
-                  <span class="trampa-emoji">🔌</span>
-                  <div>
-                    <strong>Corte de Luz</strong>
-                    <p>Invierte tus controles durante 5 segundos.</p>
-                  </div>
-                </div>
-                <div class="trampa-item">
-                  <span class="trampa-emoji">💎</span>
-                  <div>
-                    <strong>Cofre Sorpresa</strong>
-                    <p>Aparecen 3 cofres en el mapa. Quien lo abre es inmune; todos los demás reciben una trampa al azar (35% Cemento, 35% Corte de Luz, 20% Inspección, 10% Multa). El cofre reaparece tras 15 segundos.</p>
-                  </div>
-                </div>
+
+            <section class="rules-block rules-block-controles">
+              <div class="rules-block-head">
+                <span class="rules-icon rules-icon-controles">🎮</span>
+                <h3 class="rules-block-title">Controles</h3>
+              </div>
+              <p class="rules-controles-label">MUÉVETE CON</p>
+              <div class="rules-keys">
+                <span class="keycap">W</span>
+                <span class="keycap">A</span>
+                <span class="keycap">S</span>
+                <span class="keycap">D</span>
               </div>
             </section>
           </div>
-          <div class="rules-reading">📖 Leyendo las normas...</div>
+
+          <section class="rules-block rules-block-trampas">
+            <div class="rules-block-head rules-block-head-row">
+              <div class="rules-block-head-left">
+                <span class="rules-icon rules-icon-trampas">⚠️</span>
+                <h3 class="rules-block-title">Trampas y Sabotajes</h3>
+              </div>
+              <span class="rules-block-hint">EVÍTALAS O APROVÉCHALAS</span>
+            </div>
+            <div class="trampas-grid">
+              <div class="trampa-item">
+                <div class="trampa-top">
+                  <span class="trampa-emoji trampa-emoji-inspeccion">👮</span>
+                  <span class="trampa-tag">5s</span>
+                </div>
+                <strong>Inspección de Trabajo</strong>
+                <p>Te inmoviliza durante 5 segundos.</p>
+              </div>
+              <div class="trampa-item">
+                <div class="trampa-top">
+                  <span class="trampa-emoji trampa-emoji-cemento">🪣</span>
+                  <span class="trampa-tag">4s</span>
+                </div>
+                <strong>Cemento Fresco</strong>
+                <p>Reduce tu velocidad al 50% durante 4 segundos.</p>
+              </div>
+              <div class="trampa-item">
+                <div class="trampa-top">
+                  <span class="trampa-emoji trampa-emoji-multa">💸</span>
+                  <span class="trampa-tag">-4 contratos</span>
+                </div>
+                <strong>Multa Urbanística</strong>
+                <p>Resta 4 contratos (sin bajar de 0). Los contratos restados reaparecen en el mapa.</p>
+              </div>
+              <div class="trampa-item">
+                <div class="trampa-top">
+                  <span class="trampa-emoji trampa-emoji-luz">🔌</span>
+                  <span class="trampa-tag">5s · Invertido</span>
+                </div>
+                <strong>Corte de Luz</strong>
+                <p>Invierte tus controles durante 5 segundos.</p>
+              </div>
+              <div class="trampa-item">
+                <div class="trampa-top">
+                  <span class="trampa-emoji trampa-emoji-cofre">💎</span>
+                  <span class="trampa-tag">Sorpresa</span>
+                </div>
+                <strong>Cofre Sorpresa</strong>
+                <p>3 cofres en el mapa. Quien lo abre es inmune; los demás reciben una trampa al azar. Reaparece en 15s.</p>
+              </div>
+            </div>
+          </section>
+
+          <div class="rules-reading">
+            <span class="rules-reading-icon">📖</span>
+            <span>Leyendo las normas...</span>
+            <span class="rules-reading-bar"><span class="rules-reading-bar-fill"></span></span>
+          </div>
         </div>
       </div>
     </section>

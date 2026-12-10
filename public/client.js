@@ -346,7 +346,7 @@ function actualizarTarjetaLocalLobby() {
         if (estadoEl) { estadoEl.textContent = '❌ Esperando'; estadoEl.className = 'estado-listado no-listado'; }
       } else if (ocupado) {
         if (av) av.textContent = '🚫';
-        if (rolEl) { rolEl.textContent = 'Personaje ocupado'; rolEl.style.color = '#c0392b'; rolEl.style.fontWeight = '700'; }
+        if (rolEl) { rolEl.textContent = '—'; rolEl.style.color = ''; rolEl.style.fontWeight = ''; }
         if (estadoEl) { estadoEl.textContent = '🚫 Personaje ocupado'; estadoEl.className = 'estado-listado no-listado'; estadoEl.style.color = '#c0392b'; }
       } else {
         if (av) av.textContent = personajeSeleccionado.avatar;
