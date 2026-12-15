@@ -14,13 +14,17 @@ const io = new Server(server, { cors: { origin: '*' } });
 const PORT = process.env.PORT || 3000;
 
 // ---------------------------------------------------------------------------
-// Dificultades de bots
-// ---------------------------------------------------------------------------
+// Dificultades de bots (la dificultad solo afecta a toma de decisiones/rutas,
+// NUNCA a la velocidad base, que es igual para todos)
+//
+// velocidad de movimiento base compartida por jugadores reales y bots
+const VELOCIDAD_BASE = 4;
+
 const DIFICULTADES = [
-  { id: 'facil', nombre: 'Fácil', velocidad: 2.5, reaccion: 60, radioObjeto: 220, ruido: 0.5 },
-  { id: 'medio', velocidad: 5, reaccion: 45, radioObjeto: 300, ruido: 0.25 },
-  { id: 'dificil', velocidad: 7.5, reaccion: 30, radioObjeto: 450, ruido: 0.08 },
-  { id: 'extremo', velocidad: 9.5, reaccion: 12, radioObjeto: Infinity, ruido: 0 }
+  { id: 'facil', nombre: 'Fácil', reaccion: 60, radioObjeto: 220, ruido: 0.5 },
+  { id: 'medio', reaccion: 45, radioObjeto: 300, ruido: 0.25 },
+  { id: 'dificil', reaccion: 30, radioObjeto: 450, ruido: 0.08 },
+  { id: 'extremo', reaccion: 12, radioObjeto: Infinity, ruido: 0 }
 ];
 const DIFICULTAD_DEFAULT = 'medio';
 
@@ -29,12 +33,18 @@ function dificultadDeSala(sala) {
 }
 
 // ---------------------------------------------------------------------------
-// Habilidades y personajes (solo se muestra el ROL al usuario)
+// Habilidades especiales (6, otorgadas por el cofre previo a la partida)
 // ---------------------------------------------------------------------------
-const HABLIDADES = {
-  obstruir: { id: 'obstruir', nombre: 'Obstruir', descripcion: 'Pone una barrera temporal que bloquea el paso de los demás' },
-  promocionar: { id: 'promocionar', nombre: 'Promoción', descripcion: 'Contabiliza el doble de contratos al recogerlos mientras está activa' }
+const HABILIDADES = {
+  sprint: { id: 'sprint', nombre: 'Sprint de Obra', emoji: '⚡', dur: 5000, descripcion: '+65% velocidad durante 5s' },
+  casco: { id: 'casco', nombre: 'Casco Blindado', emoji: '🛡️', dur: 6000, descripcion: 'Inmune a trampas 6s' },
+  iman: { id: 'iman', nombre: 'Imán de Contratos', emoji: '🧲', dur: 5000, descripcion: 'Atrae contratos cercanos 5s' },
+  plano: { id: 'plano', nombre: 'Fantasma', emoji: '👻', dur: 4000, descripcion: 'Atraviesa muros 4s' },
+  doble: { id: 'doble', nombre: 'Doble Firma', emoji: '✍️', dur: 5000, descripcion: 'Contratos valen doble 5s' },
+  dron: { id: 'dron', nombre: 'Dron Topográfico', emoji: '📡', dur: 7000, descripcion: 'Flecha al contrato más cercano 7s' }
 };
+const HABILIDAD_IDS = Object.keys(HABILIDADES);
+const HABILIDAD_ENFRIAMIENTO_MS = 18000;
 
 const PERSONAJES = [
   { nombre: 'Severo', rol: 'Arquitecto Jefe', color: '#2ecc71', avatar: '🏗️' },
@@ -62,13 +72,29 @@ const CONTRATOS_TOTAL = 50;
 const CONTRATOS_MAX = 60;
 const CONTRATOS_GANAR = 20;
 const CONTRATO_RESPAWN_MS = 2000;   // respawn 2s tras recogida
-const TRAMPAS_TOTAL = 36;
-const COFRES_TOTAL = 3;
-const COFRE_RESPAWN_MS = 15000;
-const TRAMPA_RESPAWN_MS = 10000;
+const COFRES_NORMALES_TOTAL = 36;   // sustituyen a las trampas visibles (puntos discretos)
+const COFRES_SORPRESA_TOTAL = 3;    // dorados, sabotaje garantizado a rivales
+const COFRE_RESPAWN_MS = 15000;     // cofres normales: reaparecen a los 15s
+const COFRE_SORPRESA_RESPAWN_MS = 20000; // cofres sorpresa dorados: reaparecen a los 20s en nueva posición libre
 
 const TRAMPA_TIEMPO = { inspeccion: 5000, cemento: 4000, multa: 4000, luz: 5000 };
+const TIPOS_TRAMPA = ['inspeccion', 'cemento', 'multa', 'luz'];
 const PICKUP_RADIUS = 40; // radio efectivo de recogida (centro a centro)
+
+// Anti-atasco de bots: si no avanza mas de 0.8s recalcula angulo de rodeo u objetivo
+const ANTI_STUCK_MS = 800;
+const ANTI_STUCK_UMBRAL_MOVIMIENTO = 10;
+
+// Cofre Normal misterioso: 60% trampa individual, 35% habilidad aleatoria, 5% cheque en blanco
+const COFRE_NORMAL_P_TRAMPA = 0.60;
+const COFRE_NORMAL_P_HABILIDAD = 0.35;
+
+const TRAMPA_NOMBRE = {
+  inspeccion: 'Inspección de Trabajo',
+  cemento: 'Cemento Fresco',
+  multa: 'Multa Urbanística',
+  luz: 'Corte de Luz'
+};
 
 const salas = {};
 
@@ -123,8 +149,8 @@ function posicionLibre(mapa, excluir = []) {
 function mapaExcluir(mapa) {
   return [
     ...mapa.contratos.filter(c => !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 })),
-    ...mapa.trampas.filter(t => t.activa).map(t => ({ x: t.x - 10, y: t.y - 10, w: 20, h: 20 })),
-    ...mapa.cofres.filter(c => c.activa && !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 }))
+    ...mapa.cofres.filter(c => c.activa && !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 })),
+    ...mapa.cofresSorpresa.filter(c => c.activa && !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 }))
   ];
 }
 
@@ -173,28 +199,35 @@ function generarMapa(numSpawns) {
     contratos.push({ id: 'c' + i, x, y, recogido: false });
   }
 
-  const tiposTrampa = ['inspeccion', 'cemento', 'multa', 'luz'];
   const emojisTrampa = { inspeccion: '👮‍♂️', cemento: '🥣', multa: '💸', luz: '🔌' };
-  const trampas = [];
-  for (let i = 0; i < TRAMPAS_TOTAL; i++) {
-    const tipo = tiposTrampa[i % tiposTrampa.length];
-    const pos = posicionLibre({ paredes, spawns }, trampas.map(t => ({ x: t.x - 10, y: t.y - 10, w: 20, h: 20 })));
-    const x = pos ? pos.x : margin + Math.random() * (MAP_SIZE - margin * 2);
-    const y = pos ? pos.y : margin + Math.random() * (MAP_SIZE - margin * 2);
-    trampas.push({ id: 't' + i, tipo, emoji: emojisTrampa[tipo], x, y, activa: true });
+
+  function sortearTrampa() {
+    return TIPOS_TRAMPA[Math.floor(Math.random() * TIPOS_TRAMPA.length)];
   }
 
+  // Cofres normales misteriosos (sustituyen a las trampas visibles): 60% trampa individual, 35% habilidad, 5% cheque en blanco
   const cofres = [];
-  const excluirCofres = trampas.map(t => ({ x: t.x - 12, y: t.y - 12, w: 24, h: 24 }));
-  for (let i = 0; i < COFRES_TOTAL; i++) {
+  const excluirCofres = [];
+  for (let i = 0; i < COFRES_NORMALES_TOTAL; i++) {
     const pos = posicionLibre({ paredes, spawns }, excluirCofres);
     const x = pos ? pos.x : margin + Math.random() * (MAP_SIZE - margin * 2);
     const y = pos ? pos.y : margin + Math.random() * (MAP_SIZE - margin * 2);
     if (pos) excluirCofres.push({ x: x - 12, y: y - 12, w: 24, h: 24 });
-    cofres.push({ id: 'k' + i, x, y, activa: true, recogido: false, reaparicion: 0 });
+    cofres.push({ id: 'k' + i, x, y, activa: true, recogido: false, reaparicion: 0, tipo: 'normal', sorpresa: false, trampa: sortearTrampa() });
   }
 
-  return { paredes, spawns, contratos, trampas, cofres };
+  // 3 Cofres Sorpresa dorados: sabotaje 100% a todos los demás (abridor inmune)
+  const cofresSorpresa = [];
+  const excluirSorpresa = [...excluirCofres];
+  for (let i = 0; i < COFRES_SORPRESA_TOTAL; i++) {
+    const pos = posicionLibre({ paredes, spawns }, excluirSorpresa);
+    const x = pos ? pos.x : margin + Math.random() * (MAP_SIZE - margin * 2);
+    const y = pos ? pos.y : margin + Math.random() * (MAP_SIZE - margin * 2);
+    if (pos) excluirSorpresa.push({ x: x - 12, y: y - 12, w: 24, h: 24 });
+    cofresSorpresa.push({ id: 's' + i, x, y, activa: true, recogido: false, reaparicion: 0, tipo: 'sorpresa', sorpresa: true, trampa: sortearTrampa() });
+  }
+
+  return { paredes, spawns, contratos, cofres, cofresSorpresa, trampas: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +236,8 @@ function generarMapa(numSpawns) {
 function aplicarTrampa(jugador, tipo, codigo) {
   const sala = salas[codigo];
   if (!sala) return;
+  // Casco Blindado: inmune a cualquier trampa y anula efectos negativos activos
+  if (jugador.habilidadActiva && jugador.habilidad.id === 'casco') return;
   const mapa = sala.partida.mapa;
   if (tipo === 'inspeccion') {
     jugador.efectoCongelado = true;
@@ -231,25 +266,66 @@ function aplicarTrampa(jugador, tipo, codigo) {
 function recogerCofre(sala, jugadorId, cofre, codigo) {
   cofre.activa = false;
   cofre.recogido = true;
-  cofre.reaparicion = Date.now() + COFRE_RESPAWN_MS;
+  cofre.reaparicion = Date.now() + (cofre.sorpresa === true ? COFRE_SORPRESA_RESPAWN_MS : COFRE_RESPAWN_MS);
 
   const jugador = sala.jugadores.find(j => j.id === jugadorId);
   const nombreJugador = jugador ? jugador.nombre : '';
 
+  const esSorpresa = cofre.sorpresa === true;
+
+  if (esSorpresa) {
+    // Cofre Sorpresa dorado: sabotaje 100% a TODOS los demás, abridor inmune
+    (sala.jugadores || []).forEach(other => {
+      if (other.id === jugadorId) return;
+      aplicarTrampa(other, cofre.trampa, codigo);
+      io.to(other.id).emit('trampaPisada', { jugadorId: other.id, tipo: cofre.trampa, cofreId: cofre.id, sorpresa: true });
+    });
+    io.to(codigo).emit('cofreRecogido', { cofreId: cofre.id, jugadorId, nombre: nombreJugador, tipo: cofre.trampa, sorpresa: true });
+    return;
+  }
+
+  // Cofre Normal misterioso: 60% trampa individual, 35% habilidad aleatoria, 5% cheque en blanco
   const r = Math.random();
-  let tipo;
-  if (r < 0.35) tipo = 'cemento';
-  else if (r < 0.70) tipo = 'luz';
-  else if (r < 0.90) tipo = 'inspeccion';
-  else tipo = 'multa';
 
-  sala.jugadores.forEach(other => {
-    if (other.id === jugadorId) return;
-    aplicarTrampa(other, tipo, codigo);
-    io.to(other.id).emit('trampaPisada', { jugadorId: other.id, tipo: tipo });
-  });
+  if (r < COFRE_NORMAL_P_TRAMPA) {
+    // 60% trampa individual al abridor
+    aplicarTrampa(jugador, cofre.trampa, codigo);
+    io.to(jugadorId).emit('trampaPisada', { jugadorId, tipo: cofre.trampa, cofreId: cofre.id, sorpresa: false });
+    io.to(jugadorId).emit('cofreNormalResultado', {
+      resultado: 'trampa',
+      trampa: cofre.trampa,
+      nombre: TRAMPA_NOMBRE[cofre.trampa] || cofre.trampa
+    });
+  } else if (r < COFRE_NORMAL_P_TRAMPA + COFRE_NORMAL_P_HABILIDAD) {
+    // 35% habilidad aleatoria: asignar/sustituir y resetear enfriamiento para uso instantaneo
+    const habilidadId = HABILIDAD_IDS[Math.floor(Math.random() * HABILIDAD_IDS.length)];
+    const habilidad = HABILIDADES[habilidadId];
+    if (jugador) {
+      jugador.habilidad = habilidad;
+      jugador.habilidadActiva = false;
+      jugador.habilidadUsada = 0;
+      jugador.habilidadGastada = false;
+    }
+    io.to(jugadorId).emit('cofreNormalResultado', {
+      resultado: 'habilidad',
+      habilidad: { id: habilidad.id, nombre: habilidad.nombre, emoji: habilidad.emoji }
+    });
+  } else {
+    // 5% cheque en blanco: +6 contratos de golpe
+    if (jugador) {
+      jugador.contratos = Math.min(20, jugador.contratos + 6);
+      if (jugador.contratos >= CONTRATOS_GANAR && !sala.partida.fin) {
+        sala.partida.fin = true; sala.partida.ganador = jugador; finalizarPartida(codigo);
+        return;
+      }
+    }
+    io.to(jugadorId).emit('cofreNormalResultado', {
+      resultado: 'cheque',
+      contratos: 6
+    });
+  }
 
-  io.to(codigo).emit('cofreRecogido', { cofreId: cofre.id, jugadorId, nombre: nombreJugador, tipo });
+  io.to(codigo).emit('cofreRecogido', { cofreId: cofre.id, jugadorId, nombre: nombreJugador, tipo: cofre.trampa, sorpresa: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +337,7 @@ function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
   const lista = tipoObjeto === 'contrato'
     ? sala.partida.mapa.contratos.filter(c => !c.recogido)
     : tipoObjeto === 'cofre'
-      ? sala.partida.mapa.cofres.filter(c => c.activa && !c.recogido)
+      ? [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa].filter(c => c.activa && !c.recogido)
       : [];
   for (const obj of lista) {
     const d = Math.hypot(j.x - obj.x, j.y - obj.y);
@@ -288,7 +364,7 @@ function decidirDireccionBot(sala, j) {
     angulo = Math.random() * Math.PI * 2;
   }
 
-  const sensor = 14 + 15 + Math.max(1, confDif.velocidad) * 2; // radio + margen 15px
+  const sensor = 14 + 15 + Math.max(1, VELOCIDAD_BASE) * 2; // radio + margen 15px
   const pruebaDireccion = (a) => {
     const dx = Math.cos(a), dy = Math.sin(a);
     const rx = j.x + dx * sensor, ry = j.y + dy * sensor;
@@ -349,7 +425,7 @@ function iniciarLoopJuego(codigo) {
     }
 
     // Respawn de contratos recogidos (2s, nunca desaparecen solos)
-    mapaDin.contratos.forEach(c => {
+    (mapaDin.contratos || []).forEach(c => {
       if (c.recogido && c.reaparicion && ahora > c.reaparicion) {
         const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
         if (pos) {
@@ -359,8 +435,8 @@ function iniciarLoopJuego(codigo) {
       }
     });
 
-    // Respawn de cofres (15s)
-    mapaDin.cofres.forEach(cofre => {
+    // Respawn de cofres normales (15s) y sorpresa dorada (20s, nueva posicion libre aleatoria)
+    [...(mapaDin.cofres || []), ...(mapaDin.cofresSorpresa || [])].forEach(cofre => {
       if (cofre.recogido && cofre.reaparicion && ahora > cofre.reaparicion) {
         const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
         if (pos) {
@@ -371,7 +447,7 @@ function iniciarLoopJuego(codigo) {
     });
 
     // Respawn de trampas consumidas (tras unos segundos)
-    mapaDin.trampas.forEach(trampa => {
+    (mapaDin.trampas || []).forEach(trampa => {
       if (!trampa.activa && trampa.reaparicion && ahora > trampa.reaparicion) {
         const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
         if (pos) {
@@ -381,21 +457,22 @@ function iniciarLoopJuego(codigo) {
       }
     });
 
-    sala.jugadores.forEach(j => {
+    (sala.jugadores || []).forEach(j => {
       if (!j.bot || sala.partida.fin) return;
       if (j.efectoCongelado) return;
 
-      // ----- Anti-atasco: registrar posici?n cada 0.5s -----
+      // ----- Anti-atasco: si no avanza mas de 0.8s, recalcula angulo de rodeo o cambia de objetivo -----
       if (!j._ultimoCheck) j._ultimoCheck = ahora;
-      if (ahora - j._ultimoCheck >= 500) {
+      if (ahora - j._ultimoCheck >= ANTI_STUCK_MS) {
         if (!j._ultimaPos) j._ultimaPos = { x: j.x, y: j.y };
         const movido = Math.hypot(j.x - j._ultimaPos.x, j.y - j._ultimaPos.y);
-        if (movido < 10) {
+        if (movido < ANTI_STUCK_UMBRAL_MOVIMIENTO) {
           j._escapeHasta = ahora + 800;
           const base = Math.atan2(j.dirY || 0, j.dirX || 1);
           const escape = base + Math.PI / 2 + (Math.random() > 0.5 ? Math.PI : 0);
           j.dirX = Math.cos(escape); j.dirY = Math.sin(escape);
-          j.cambiarDir = 12;
+          // recalcular inmediatamente un nuevo objetivo/angulo tras el rodeo
+          j.cambiarDir = 0;
         }
         j._ultimaPos = { x: j.x, y: j.y };
         j._ultimoCheck = ahora;
@@ -406,13 +483,17 @@ function iniciarLoopJuego(codigo) {
       if (j.cambiarDir <= 0) decidirDireccionBot(sala, j);
       j.cambiarDir--;
 
-      let vel = j.efectoCemento ? confDif.velocidad * 0.5 : confDif.velocidad;
+      let vel = VELOCIDAD_BASE;
+      if (j.habilidadActiva && j.habilidad.id === 'sprint') vel *= 1.65;
+      if (j.efectoCemento) vel *= 0.5;
       let nx = j.x + j.dirX * vel;
       let ny = j.y + j.dirY * vel;
       const rect = { x: nx - 14, y: ny - 14, w: 28, h: 28 };
       let col = false;
-      for (const pared of mapaDin.paredes) {
-        if (colisionRect(rect, { x: pared.x - 2, y: pared.y - 2, w: pared.w + 4, h: pared.h + 4 })) { col = true; break; }
+      if (!(j.habilidadActiva && j.habilidad.id === 'plano')) {
+        for (const pared of mapaDin.paredes) {
+          if (colisionRect(rect, { x: pared.x - 2, y: pared.y - 2, w: pared.w + 4, h: pared.h + 4 })) { col = true; break; }
+        }
       }
       if (!col && nx >= 10 && nx <= MAP_SIZE - 10 && ny >= 10 && ny <= MAP_SIZE - 10) {
         j.x = nx;
@@ -424,23 +505,13 @@ function iniciarLoopJuego(codigo) {
         const ny2 = j.y + j.dirY * vel;
         const rect2 = { x: nx2 - 14, y: ny2 - 14, w: 28, h: 28 };
         let col2 = false;
-        for (const pared of mapaDin.paredes) {
-          if (colisionRect(rect2, { x: pared.x - 2, y: pared.y - 2, w: pared.w + 4, h: pared.h + 4 })) { col2 = true; break; }
+        if (!(j.habilidadActiva && j.habilidad.id === 'plano')) {
+          for (const pared of mapaDin.paredes) {
+            if (colisionRect(rect2, { x: pared.x - 2, y: pared.y - 2, w: pared.w + 4, h: pared.h + 4 })) { col2 = true; break; }
+          }
         }
         if (!col2 && nx2 >= 10 && nx2 <= MAP_SIZE - 10 && ny2 >= 10 && ny2 <= MAP_SIZE - 10) {
           j.x = nx2; j.y = ny2;
-        }
-      }
-
-      // Evadir trampas (Medio+)
-      if (confDif.id !== 'facil') {
-        for (const t of mapaDin.trampas) {
-          if (t.activa && Math.hypot(j.x - t.x, j.y - t.y) <= 40) {
-            const dx = j.x - t.x, dy = j.y - t.y;
-            const d = Math.hypot(dx, dy) || 1;
-            j.dirX = dx / d; j.dirY = dy / d;
-            j.cambiarDir = 0;
-          }
         }
       }
 
@@ -461,8 +532,8 @@ function iniciarLoopJuego(codigo) {
         if (!contrato.recogido && Math.hypot(j.x - contrato.x, j.y - contrato.y) < PICKUP_RADIUS) {
           contrato.recogido = true;
           contrato.reaparicion = ahora + CONTRATO_RESPAWN_MS;
-          const ganancia = (j.habilidadActiva && j.habilidad && j.habilidad.id === 'promocionar') ? 2 : 1;
-          j.contratos += ganancia;
+          const ganancia = (j.habilidadActiva && j.habilidad && j.habilidad.id === 'doble') ? 2 : 1;
+          j.contratos = Math.min(20, j.contratos + ganancia);
           sala.partida.contratosRecogidos[contrato.id] = j.id;
           io.to(codigo).emit('contratoRecogido', { contratoId: contrato.id, jugadorId: j.id, contratos: j.contratos });
           if (j.contratos >= CONTRATOS_GANAR && !sala.partida.fin) {
@@ -471,36 +542,52 @@ function iniciarLoopJuego(codigo) {
         }
       }
 
-      // Recoger cofres (bot)
-      for (const cofre of mapaDin.cofres) {
+      // Recoger cofres (bot - normales y sorpresa)
+      for (const cofre of [...mapaDin.cofres, ...mapaDin.cofresSorpresa]) {
         if (cofre.activa && !cofre.recogido && Math.hypot(j.x - cofre.x, j.y - cofre.y) < PICKUP_RADIUS) {
           recogerCofre(sala, j.id, cofre, codigo);
         }
       }
-
-      // Pisar trampas (bot)
-      for (const trampa of mapaDin.trampas) {
-        if (trampa.activa && Math.hypot(j.x - trampa.x, j.y - trampa.y) < PICKUP_RADIUS) {
-          trampa.activa = false;
-          trampa.reaparicion = ahora + TRAMPA_RESPAWN_MS;
-          aplicarTrampa(j, trampa.tipo, codigo);
-          io.to(codigo).emit('trampaPisada', { trampaId: trampa.id, jugadorId: j.id, tipo: trampa.tipo });
-        }
-      }
     });
+
+    // Imán de Contratos: atrae contratos cercanos hacia los usuarios con la habilidad activa
+    const imanJugadores = sala.jugadores.filter(j => j.habilidadActiva && j.habilidad && j.habilidad.id === 'iman');
+    if (imanJugadores.length) {
+    (mapaDin.contratos || []).forEach(c => {
+        if (c.recogido) return;
+        let movido = false;
+        for (const j of imanJugadores) {
+          const dx = j.x - c.x, dy = j.y - c.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 0 && d < 220) {
+            c.x += (dx / d) * 1.4;
+            c.y += (dy / d) * 1.4;
+            movido = true;
+          }
+        }
+      });
+    }
 
     if (!sala.partida.fin) {
       io.to(codigo).emit('estadoJuego', {
-        jugadores: sala.jugadores.map(j => ({
-          id: j.id, nombre: j.nombre, personaje: j.personaje, rol: j.rol || null,
-          color: j.color, avatar: j.avatar, x: j.x, y: j.y,
-          contratos: j.contratos, bot: j.bot,
-          efectoCongelado: j.efectoCongelado, efectoCemento: j.efectoCemento, efectoLuz: j.efectoLuz,
-          habilidadActiva: !!j.habilidadActiva
-        })),
+        jugadores: sala.jugadores.map(j => {
+          if (j.habilidadActiva && j.habilidadFin && Date.now() >= j.habilidadFin) {
+            j.habilidadActiva = false;
+          }
+          return {
+            id: j.id, nombre: j.nombre, personaje: j.personaje, rol: j.rol || null,
+            color: j.color, avatar: j.avatar, x: j.x, y: j.y,
+            contratos: j.contratos, bot: j.bot,
+            efectoCongelado: j.efectoCongelado, efectoCemento: j.efectoCemento, efectoLuz: j.efectoLuz,
+            habilidad: j.habilidad ? { id: j.habilidad.id, nombre: j.habilidad.nombre, emoji: j.habilidad.emoji, dur: j.habilidad.dur } : null,
+            habilidadActiva: !!j.habilidadActiva,
+            habilidadGastada: !!j.habilidadGastada,
+            skillEndTime: j.habilidadFin || 0
+          };
+        }),
         contratos: mapaDin.contratos.map(c => ({ id: c.id, x: c.x, y: c.y, recogido: c.recogido })),
-        trampas: mapaDin.trampas.map(t => ({ id: t.id, tipo: t.tipo, x: t.x, y: t.y, activa: t.activa })),
-        cofres: mapaDin.cofres.map(c => ({ id: c.id, x: c.x, y: c.y, activa: c.activa && !c.recogido }))
+        cofres: mapaDin.cofres.map(c => ({ id: c.id, x: c.x, y: c.y, activa: c.activa && !c.recogido, sorpresa: !!c.sorpresa })),
+        cofresSorpresa: mapaDin.cofresSorpresa.map(c => ({ id: c.id, x: c.x, y: c.y, activa: c.activa && !c.recogido, sorpresa: true }))
       });
     }
   }, 1000 / 30);
@@ -510,6 +597,12 @@ function finalizarPartida(codigo) {
   const sala = salas[codigo];
   if (!sala) return;
   sala.estado = 'fin';
+  (sala.jugadores || []).forEach(j => {
+    j.habilidad = null;
+    j.habilidadActiva = false;
+    j.habilidadUsada = 0;
+    j.habilidadGastada = false;
+  });
   const jugadoresRanking = sala.jugadores
     .sort((a, b) => b.contratos - a.contratos)
     .map(j => ({
@@ -519,6 +612,93 @@ function finalizarPartida(codigo) {
   io.to(codigo).emit('partidaFinalizada', {
     podio: jugadoresRanking.slice(0, 3), sala: codigo, todos: jugadoresRanking
   });
+}
+
+// ---------------------------------------------------------------------------
+// Flujo: Reglas → Cofre de Habilidad (10s) → Cuenta atrás (5s) → Juego
+// ---------------------------------------------------------------------------
+function avanzarACofreHabilidad(codigo) {
+  const sala = salas[codigo];
+  if (!sala) return;
+  sala.estado = 'cofreHabilidad';
+  sala.cofreHabilidad = { abiertos: new Set(), habilidadPorJugador: {}, timer: null };
+  io.to(codigo).emit('mostrarCofreHabilidad', {
+    codigo,
+    jugadores: sala.jugadores.map(j => ({ id: j.id, nombre: j.nombre, bot: j.bot, abierto: false, habilidad: null })),
+    tiempo: 10000
+  });
+  // Bots abren su cofre automáticamente a los 1-2s
+  sala.jugadores.filter(j => j.bot).forEach(j => {
+    const t = 1000 + Math.floor(Math.random() * 1000);
+    setTimeout(() => {
+      const s = salas[codigo];
+      if (!s || s.estado !== 'cofreHabilidad' || s.cofreHabilidad.abiertos.has(j.id)) return;
+      abrirCofreHabilidad(s, j.id, codigo);
+    }, t);
+  });
+  // Avance automático a los 10s si el anfitrión no pulsa Continuar
+  sala.cofreHabilidad.timer = setTimeout(() => {
+    const s = salas[codigo];
+    if (!s || s.estado !== 'cofreHabilidad') return;
+    avanzarACountdown(codigo);
+  }, 10000);
+}
+
+function abrirCofreHabilidad(sala, jugadorId, codigo) {
+  if (sala.cofreHabilidad.abiertos.has(jugadorId)) return;
+  sala.cofreHabilidad.abiertos.add(jugadorId);
+  const jugador = sala.jugadores.find(j => j.id === jugadorId);
+  const habilidadId = HABILIDAD_IDS[Math.floor(Math.random() * HABILIDAD_IDS.length)];
+  const habilidad = HABILIDADES[habilidadId];
+  jugador.habilidad = habilidad;
+  jugador.habilidadActiva = false;
+  jugador.habilidadUsada = 0;
+  jugador.habilidadGastada = false;
+  sala.cofreHabilidad.habilidadPorJugador[jugadorId] = habilidadId;
+  io.to(codigo).emit('cofreHabilidadAbierto', {
+    jugadorId,
+    habilidad: { id: habilidad.id, nombre: habilidad.nombre, emoji: habilidad.emoji },
+    abiertos: Array.from(sala.cofreHabilidad.abiertos)
+  });
+}
+
+function avanzarACountdown(codigo) {
+  const sala = salas[codigo];
+  if (!sala) return;
+  if (sala.cofreHabilidad && sala.cofreHabilidad.timer) {
+    clearTimeout(sala.cofreHabilidad.timer);
+    sala.cofreHabilidad.timer = null;
+  }
+  sala.estado = 'countdown';
+  io.to(codigo).emit('iniciarCuentaAtras', { codigo });
+  setTimeout(() => {
+    const s2 = salas[codigo];
+    if (!s2 || s2.estado !== 'countdown') return;
+    iniciarJuego(codigo);
+  }, 5000);
+}
+
+function iniciarJuego(codigo) {
+  const sala = salas[codigo];
+  if (!sala) return;
+  sala.estado = 'juego';
+  sala.jugadores.forEach(j => {
+    j.habilidadActiva = false;
+    j.habilidadUsada = 0;
+    j.habilidadGastada = false;
+  });
+  io.to(sala.codigo).emit('comenzarJuego', {
+    mapa: sala.partida.mapa, dificultad: sala.dificultad,
+    jugadores: sala.jugadores.map(j => ({
+      id: j.id, nombre: j.nombre, personaje: j.personaje, rol: j.rol || null,
+      color: j.color, avatar: j.avatar, x: j.x, y: j.y,
+      contratos: j.contratos, bot: j.bot,
+      habilidad: j.habilidad ? { id: j.habilidad.id, nombre: j.habilidad.nombre, emoji: j.habilidad.emoji, dur: j.habilidad.dur } : null,
+      habilidadActiva: !!j.habilidadActiva,
+      habilidadGastada: !!j.habilidadGastada
+    }))
+  });
+  iniciarLoopJuego(codigo);
 }
 
 // ---------------------------------------------------------------------------
@@ -534,7 +714,7 @@ io.on('connection', (socket) => {
     const jugador = {
       id: socket.id, nombre, personaje: null, rol: null,
       color: null, avatar: null, habilidad: null,
-      habilidadActiva: false, habilidadUsada: 0, listo: false, host: true,
+      habilidadActiva: false, habilidadUsada: 0, habilidadGastada: false, listo: false, host: true,
       contratos: 0, x: 0, y: 0, bot: false
     };
     salas[codigo] = {
@@ -556,7 +736,7 @@ io.on('connection', (socket) => {
     const jugador = {
       id: socket.id, nombre, personaje: null, rol: null,
       color: null, avatar: null, habilidad: null,
-      habilidadActiva: false, habilidadUsada: 0, listo: false, host: false,
+      habilidadActiva: false, habilidadUsada: 0, habilidadGastada: false, listo: false, host: false,
       contratos: 0, x: 0, y: 0, bot: false
     };
     sala.jugadores.push(jugador);
@@ -634,7 +814,7 @@ io.on('connection', (socket) => {
           id: 'bot_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
           nombre: p.rol, personaje: p.nombre, rol: p.rol || null,
           color: p.color, avatar: p.avatar, habilidad: p.habilidad || null,
-          habilidadActiva: false, habilidadUsado: 0, listo: true, host: false,
+          habilidadActiva: false, habilidadUsado: 0, habilidadGastada: false, listo: true, host: false,
           contratos: 0, x: 0, y: 0, bot: true,
           dirX: 0, dirY: 0, cambiarDir: 0, ultimoX: 0, ultimoY: 0, ultimoMove: 0
         });
@@ -659,26 +839,28 @@ io.on('connection', (socket) => {
     });
 
     io.to(codigo).emit('mostrarReglas', { sala, personajes: PERSONAJES });
+    // Tras leer las normas, pantalla del cofre de habilidad (10s)
     setTimeout(() => {
       const s = salas[codigo];
       if (!s || s.estado !== 'reglas') return;
-      s.estado = 'countdown';
-      io.to(codigo).emit('iniciarCuentaAtras', { codigo });
-      setTimeout(() => {
-        const s2 = salas[codigo];
-        if (!s2 || s2.estado !== 'countdown') return;
-        s2.estado = 'juego';
-        io.to(s2.codigo).emit('comenzarJuego', {
-          mapa: s2.partida.mapa, dificultad: s2.dificultad,
-          jugadores: s2.jugadores.map(j => ({
-            id: j.id, nombre: j.nombre, personaje: j.personaje, rol: j.rol || null,
-            color: j.color, avatar: j.avatar, x: j.x, y: j.y,
-            contratos: j.contratos, bot: j.bot, habilidadActiva: !!j.habilidadActiva
-          }))
-        });
-        iniciarLoopJuego(codigo);
-      }, 5000);
-    }, 7000);
+      avanzarACofreHabilidad(codigo);
+    }, 6000);
+  });
+
+  socket.on('abrirCofreHabilidad', ({ codigo }) => {
+    const sala = salas[codigo];
+    if (!sala || sala.estado !== 'cofreHabilidad') return;
+    const jugador = sala.jugadores.find(j => j.id === socket.id);
+    if (!jugador || jugador.bot) return;
+    abrirCofreHabilidad(sala, socket.id, codigo);
+  });
+
+  socket.on('continuarPartida', ({ codigo }) => {
+    const sala = salas[codigo];
+    if (!sala || sala.estado !== 'cofreHabilidad') return;
+    const jugador = sala.jugadores.find(j => j.id === socket.id);
+    if (!jugador || !jugador.host) return;
+    avanzarACountdown(codigo);
   });
 
   socket.on('input', ({ codigo, teclas }) => {
@@ -688,7 +870,8 @@ io.on('connection', (socket) => {
     const jugador = sala.jugadores.find(j => j.id === socket.id);
     if (!jugador || jugador.bot) return;
 
-    let vel = 5;
+    let vel = VELOCIDAD_BASE;
+    if (jugador.habilidadActiva && jugador.habilidad.id === 'sprint') vel *= 1.65;
     if (jugador.efectoCemento) vel *= 0.5;
     if (jugador.efectoCongelado) vel = 0;
 
@@ -701,9 +884,12 @@ io.on('connection', (socket) => {
 
     const nx = jugador.x + dx * vel;
     const ny = jugador.y + dy * vel;
-    const colisionJugador = (x, y) => sala.partida.mapa.paredes.some(pared =>
-      colisionRect({ x: x - 12, y: y - 12, w: 24, h: 24 }, pared)
-    );
+    const colisionJugador = (x, y) => {
+      if (jugador.habilidadActiva && jugador.habilidad.id === 'plano') return false;
+      return sala.partida.mapa.paredes.some(pared =>
+        colisionRect({ x: x - 12, y: y - 12, w: 24, h: 24 }, pared)
+      );
+    };
     const colisionActual = colisionJugador(jugador.x, jugador.y);
     const colisionObjetivo = colisionJugador(nx, ny);
 
@@ -719,8 +905,8 @@ io.on('connection', (socket) => {
       if (!contrato.recogido && Math.hypot(jugador.x - contrato.x, jugador.y - contrato.y) < PICKUP_RADIUS) {
         contrato.recogido = true;
         contrato.reaparicion = Date.now() + CONTRATO_RESPAWN_MS;
-        const ganancia = (jugador.habilidadActiva && jugador.habilidad && jugador.habilidad.id === 'promocionar') ? 2 : 1;
-        jugador.contratos += ganancia;
+        const ganancia = (jugador.habilidadActiva && jugador.habilidad && jugador.habilidad.id === 'doble') ? 2 : 1;
+        jugador.contratos = Math.min(20, jugador.contratos + ganancia);
         sala.partida.contratosRecogidos[contrato.id] = socket.id;
         io.to(codigo).emit('contratoRecogido', { contratoId: contrato.id, jugadorId: socket.id, contratos: jugador.contratos });
         if (jugador.contratos >= CONTRATOS_GANAR && !sala.partida.fin) {
@@ -729,45 +915,36 @@ io.on('connection', (socket) => {
       }
     }
 
-    // Cofres
-    for (const cofre of sala.partida.mapa.cofres) {
+    // Cofres (normales y sorpresa)
+    for (const cofre of [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa]) {
       if (cofre.activa && !cofre.recogido && Math.hypot(jugador.x - cofre.x, jugador.y - cofre.y) < PICKUP_RADIUS) {
         recogerCofre(sala, socket.id, cofre, codigo);
       }
     }
-
-    // Trampas
-    for (const trampa of sala.partida.mapa.trampas) {
-      if (trampa.activa && Math.hypot(jugador.x - trampa.x, jugador.y - trampa.y) < PICKUP_RADIUS) {
-        trampa.activa = false;
-        trampa.reaparicion = Date.now() + TRAMPA_RESPAWN_MS;
-        aplicarTrampa(jugador, trampa.tipo, codigo);
-        io.to(codigo).emit('trampaPisada', { trampaId: trampa.id, jugadorId: socket.id, tipo: trampa.tipo });
-      }
-    }
   });
 
-  socket.on('usarHabilidad', ({ codigo }) => {
+  socket.on('usarHabilidad', (data) => {
+    const codigo = (data && data.codigo) || Object.keys(salas).find(k => salas[k].jugadores.some(j => j.id === socket.id));
     const sala = salas[codigo];
     if (!sala || sala.estado !== 'juego' || sala.partida.fin) return;
     const jugador = sala.jugadores.find(j => j.id === socket.id);
     if (!jugador || jugador.bot || !jugador.habilidad) return;
-    if (jugador.habilidadUsada && Date.now() < jugador.habilidadUsada) return;
-    jugador.habilidadUsada = Date.now() + 8000;
+    if (jugador.habilidadUsada || jugador.habilidadGastada || jugador.habilidadActiva) return;
+    const h = jugador.habilidad;
+    jugador.habilidadGastada = true;
     jugador.habilidadActiva = true;
-    setTimeout(() => { jugador.habilidadActiva = false; }, 8000);
-    if (jugador.habilidad.id === 'obstruir') {
-      const pared = {
-        id: 'temp_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
-        x: jugador.x - 40, y: jugador.y - 25, w: 80, h: 50, tipo: 'muro', temporal: true
-      };
-      sala.partida.mapa.paredes.push(pared);
-      setTimeout(() => {
-        const i = sala.partida.mapa.paredes.indexOf(pared);
-        if (i !== -1) sala.partida.mapa.paredes.splice(i, 1);
-      }, 6000);
+    jugador.habilidadFin = Date.now() + (h.dur || 5000);
+
+    if (h.id === 'casco') {
+      // Inmune y anula efectos negativos ya activos
+      jugador.efectoCongelado = false;
+      jugador.efectoCemento = false;
+      jugador.efectoLuz = false;
     }
-    io.to(codigo).emit('habilidadActivada', { jugadorId: jugador.id, habilidad: jugador.habilidad.id });
+    
+    // Ejecución real de efectos inmediatos en server.js
+
+    io.to(codigo).emit('habilidadActivada', { jugadorId: jugador.id, habilidad: h.id });
   });
 
   socket.on('pausarPartida', ({ codigo }) => {
@@ -787,10 +964,10 @@ io.on('connection', (socket) => {
     if (!sala) return;
     sala.estado = 'lobby'; sala.partida = null;
     sala.jugadores = sala.jugadores.filter(j => !j.bot);
-    sala.jugadores.forEach(j => {
+    (sala.jugadores || []).forEach(j => {
       j.contratos = 0; j.listo = false;
       j.efectoCongelado = false; j.efectoCemento = false; j.efectoLuz = false;
-      j.habilidadActiva = false; j.habilidadUsada = 0;
+      j.habilidadActiva = false; j.habilidadUsada = 0; j.habilidadGastada = false; j.habilidad = null;
       delete j.x; delete j.y;
     });
     io.to(codigo).emit('actualizarLobby', sala);

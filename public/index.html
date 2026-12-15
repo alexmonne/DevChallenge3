@@ -213,10 +213,78 @@
               <div class="trampa-item">
                 <div class="trampa-top">
                   <span class="trampa-emoji trampa-emoji-cofre">💎</span>
+                  <span class="trampa-tag">Cofre</span>
+                </div>
+                <strong>Cofres normales (📦)</strong>
+                <p>Al abrirlo: 60% trampa individual, 35% habilidad aleatoria (o renueva la tuya) y 5% Cheque en Blanco (+6 contratos).</p>
+              </div>
+              <div class="trampa-item">
+                <div class="trampa-top">
+                  <span class="trampa-emoji trampa-emoji-cofre">🏆</span>
                   <span class="trampa-tag">Sorpresa</span>
                 </div>
-                <strong>Cofre Sorpresa</strong>
-                <p>3 cofres en el mapa. Quien lo abre es inmune; los demás reciben una trampa al azar. Reaparece en 15s.</p>
+                <strong>Cofres Sorpresa dorados (🏆)</strong>
+                <p>3 cofres en el mapa (reaparecen cada 20s). Quien lo abre es inmune y lanza una trampa a todos los rivales.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="rules-block rules-block-habilidades">
+            <div class="rules-block-head rules-block-head-row">
+              <div class="rules-block-head-left">
+                <span class="rules-icon rules-icon-habilidades">✨</span>
+                <h3 class="rules-block-title">Habilidades especiales (cofre previo)</h3>
+              </div>
+              <span class="rules-block-hint">COFRE PREVIO O COFRE NORMAL · 18S ENFRIAMIENTO</span>
+            </div>
+            <div class="habilidades-grid">
+              <div class="habilidad-item">
+                <div class="habilidad-top">
+                  <span class="habilidad-emoji">⚡</span>
+                  <span class="habilidad-tag">5s</span>
+                </div>
+                <strong>Sprint de Obra</strong>
+                <p>Aumenta tu velocidad de movimiento un +65% durante 5 segundos. Ideal para llegar antes a los contratos o escapar de rivales.</p>
+              </div>
+              <div class="habilidad-item">
+                <div class="habilidad-top">
+                  <span class="habilidad-emoji">🛡️</span>
+                  <span class="habilidad-tag">6s</span>
+                </div>
+                <strong>Casco Blindado</strong>
+                <p>Te vuelve 100% inmune a cualquier trampa durante 6 segundos, anulando también efectos negativos activos.</p>
+              </div>
+              <div class="habilidad-item">
+                <div class="habilidad-top">
+                  <span class="habilidad-emoji">🧲</span>
+                  <span class="habilidad-tag">5s</span>
+                </div>
+                <strong>Imán de Contratos</strong>
+                <p>Atrae automáticamente los Contratos de Obra cercanos dentro de un radio amplio hacia tu personaje.</p>
+              </div>
+              <div class="habilidad-item">
+                <div class="habilidad-top">
+                  <span class="habilidad-emoji">👻</span>
+                  <span class="habilidad-tag">4s</span>
+                </div>
+                <strong>Fantasma</strong>
+                <p>Te deja atravesar muros y edificios grises como un fantasma. Si se acaba el tiempo dentro de un muro, te empuja fuera.</p>
+              </div>
+              <div class="habilidad-item">
+                <div class="habilidad-top">
+                  <span class="habilidad-emoji">✍️</span>
+                  <span class="habilidad-tag">5s</span>
+                </div>
+                <strong>Doble Firma</strong>
+                <p>Cada Contrato de Obra que recojas vale doble (+2 contratos) durante 5 segundos.</p>
+              </div>
+              <div class="habilidad-item">
+                <div class="habilidad-top">
+                  <span class="habilidad-emoji">📡</span>
+                  <span class="habilidad-tag">7s</span>
+                </div>
+                <strong>Dron Topográfico</strong>
+                <p>Muestra una flecha guía hacia el Cofre Sorpresa Dorado más cercano.</p>
               </div>
             </div>
           </section>
@@ -237,30 +305,80 @@
       </div>
     </section>
 
+    <section id="view-cofre-habilidad" class="view">
+      <div class="container">
+        <div class="cofre-wrap">
+          <div class="cofre-card">
+            <div class="cofre-header">
+              <span class="cofre-badge">📦 COFRE DE HABILIDAD</span>
+              <h2 class="cofre-title">Tu habilidad especial</h2>
+              <p class="cofre-sub">Ábrelo para obtener una de las 6 habilidades antes de empezar la partida</p>
+            </div>
+            <div class="cofre-timer-row">
+              <span class="cofre-label">Tiempo restante</span>
+              <span id="cofre-tiempo" class="cofre-tiempo">10s</span>
+            </div>
+            <div class="cofre-estado" id="cofre-estado">
+              <span id="cofre-estado-texto">Listo para abrir</span>
+            </div>
+            <div id="cofre-ruleta-slot" class="cofre-ruleta-slot">
+              <div id="cofre-ruleta-track" class="cofre-ruleta-track"></div>
+            </div>
+            <button id="btn-abrir-cofre" class="btn btn-large btn-primary">ABRIR COFRE</button>
+            <div class="cofre-jugadores" id="cofre-jugadores">
+              <div class="cofre-jugadores-title">Jugadores que han abierto su cofre</div>
+              <div id="cofre-lista-jugadores" class="cofre-lista"></div>
+            </div>
+            <div class="cofre-actions" id="cofre-actions">
+              <button id="btn-cofre-continuar" class="btn btn-large btn-secondary" disabled>CONTINUAR (solo anfitrión)</button>
+              <span class="cofre-ayuda">Esperando a que todos abran su cofre o se agote el tiempo</span>
+            </div>
+            <div id="cofre-habilidad-otorgada" class="cofre-habilidad-otorgada"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="view-game" class="view">
       <div class="game-ui">
-        <div class="hud">
-          <div class="hud-item">
+        <div class="hud" id="hud">
+          <div class="hud-col">
             <span class="hud-label">Contratos</span>
             <span id="hud-contratos" class="hud-valor">0 / 20</span>
           </div>
-          <div class="hud-item">
+          <span class="hud-sep"></span>
+          <div class="hud-col">
             <span class="hud-label">Tu personaje</span>
             <span id="hud-personaje" class="hud-valor"></span>
           </div>
-          <div class="hud-item">
+          <span class="hud-sep"></span>
+          <div class="hud-col">
             <span class="hud-label">Habilidad</span>
-            <span id="hud-habilidad" class="hud-valor">—</span>
+            <div class="hud-habilidad-slot-wrap" id="hud-habilidad-slot-wrap">
+              <div class="hud-habilidad-slot" id="hud-habilidad-slot">
+                <span id="hud-habilidad" class="hud-valor">—</span>
+              </div>
+              <button id="btn-habilidad" class="btn-habilidad" title="Activar habilidad (T)">USAR [T]</button>
+            </div>
           </div>
-          <div class="hud-item">
+          <span class="hud-sep"></span>
+          <div class="hud-col">
             <span class="hud-label">Posición</span>
-            <span id="hud-posicion" class="hud-valor">—</span>
+            <span id="hud-posicion" class="hud-valor">0</span>
+          </div>
+        </div>
+        <div id="alerta-efecto" class="alerta-efecto" role="alert" aria-live="polite"></div>
+        <div id="ruleta-flotante" class="ruleta-flotante">
+          <div class="ruleta-flotante-titulo">🎰 ¡NUEVA HABILIDAD!</div>
+          <div class="ruleta-flotante-slot">
+            <div id="ruleta-flotante-track" class="ruleta-flotante-track"></div>
           </div>
         </div>
         <div class="panel-control-juego">
           <button id="btn-juego-abandonar" class="btn-juego btn-juego--abandonar">⛔ Abandonar partida</button>
           <button id="btn-juego-pausar" class="btn-juego btn-juego--pausar">⏸️ Pausar partida</button>
         </div>
+        <div id="notificaciones" class="notificaciones" aria-label="Notificaciones de eventos"></div>
         <div class="minimapa-container">
           <canvas id="minimapa" width="150" height="150"></canvas>
         </div>

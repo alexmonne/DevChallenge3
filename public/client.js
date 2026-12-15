@@ -18,7 +18,79 @@ let joinTransitionTimer = null;
 let joinTransitionInterval = null;
 let errorOnlineTimer = null;
 let personajeOcupadoTimer = null;
-let pendingJoin = null;
+const TODAS_HABILIDADES_DISPONIBLES = [
+  { id: 'sprint', nombre: 'Sprint', emoji: '⚡' },
+  { id: 'casco', nombre: 'Blindado', emoji: '🛡️' },
+  { id: 'iman', nombre: 'Imán', emoji: '🧲' },
+  { id: 'plano', nombre: 'Fantasma', emoji: '👻' },
+  { id: 'doble', nombre: 'Doble', emoji: '✍️' },
+  { id: 'dron', nombre: 'Dron', emoji: '📡' }
+];
+let ruletaAnimando = false;
+let ultimaHabilidadIdConocida = null;
+
+function iniciarRuletaHabilidad(habilidadRealId) {
+  ruletaAnimando = true;
+  const slotHud = document.getElementById('hud-habilidad-slot');
+  const btnHabEl = document.getElementById('btn-habilidad');
+  const flotante = document.getElementById('ruleta-flotante');
+  const flotanteTrack = document.getElementById('ruleta-flotante-track');
+
+  if (btnHabEl) {
+    btnHabEl.disabled = true;
+    btnHabEl.textContent = '...';
+    btnHabEl.className = 'btn-habilidad';
+  }
+
+  const items = [];
+  for (let i = 0; i < 4; i++) {
+    const arr = [...TODAS_HABILIDADES_DISPONIBLES].sort(() => Math.random() - 0.5);
+    items.push(...arr);
+  }
+  const realObj = TODAS_HABILIDADES_DISPONIBLES.find(h => h.id === habilidadRealId) || { id: habilidadRealId, nombre: habilidadRealId, emoji: '✨' };
+  items.push(realObj);
+  const targetIndex = items.length - 1;
+
+  if (slotHud) {
+    slotHud.innerHTML = `<div id="ruleta-hud-track" class="ruleta-track"></div>`;
+    const trackHud = document.getElementById('ruleta-hud-track');
+    items.forEach(h => {
+      const div = document.createElement('div');
+      div.className = 'ruleta-item';
+      div.innerHTML = `<span>${h.emoji}</span><span>${h.nombre}</span>`;
+      trackHud.appendChild(div);
+    });
+
+    const itemHeight = 28;
+    const finalTranslateY = -targetIndex * itemHeight;
+    trackHud.style.transition = 'transform 2s cubic-bezier(0.15, 0.85, 0.15, 1)';
+    trackHud.style.transform = `translateY(${finalTranslateY}px)`;
+  }
+
+  if (flotante && flotanteTrack) {
+    flotanteTrack.innerHTML = '';
+    items.forEach(h => {
+      const div = document.createElement('div');
+      div.className = 'ruleta-flotante-item';
+      div.innerHTML = `<span>${h.emoji}</span><span>${h.nombre}</span>`;
+      flotanteTrack.appendChild(div);
+    });
+    flotante.classList.add('visible');
+    const floatItemHeight = 38;
+    const finalFloatY = -targetIndex * floatItemHeight;
+    flotanteTrack.style.transition = 'transform 2s cubic-bezier(0.15, 0.85, 0.15, 1)';
+    flotanteTrack.style.transform = `translateY(${finalFloatY}px)`;
+  }
+
+  setTimeout(() => {
+    ruletaAnimando = false;
+    if (flotante) flotante.classList.remove('visible');
+    if (slotHud) {
+      slotHud.classList.add('ruleta-brillo');
+      setTimeout(() => slotHud.classList.remove('ruleta-brillo'), 700);
+    }
+  }, 2000);
+}
 
 // Seguimiento del momento en que cada jugador alcanza cada cantidad de contratos (desempate por quien llegó primero)
 // id -> { [cantidadContratos]: timestamp }
@@ -54,11 +126,11 @@ const TRAMPA_NOMBRE = {
 
 const views = {
   menu: document.getElementById('view-menu'),
-
   online: document.getElementById('view-online'),
   joinTransition: document.getElementById('view-join-transition'),
   lobby: document.getElementById('view-lobby'),
   rules: document.getElementById('view-rules'),
+  cofreHabilidad: document.getElementById('view-cofre-habilidad'),
   countdown: document.getElementById('view-countdown'),
   game: document.getElementById('view-game'),
   podium: document.getElementById('view-podium')
@@ -72,7 +144,38 @@ function mostrarView(nombre) {
 function resetEstadoClienteSala() {
   salaActual = null; soyHost = false; modoBots = false; listo = false;
   personajeSeleccionado = null; estadoJuegoActual = {}; mapaActual = null;
-  pendingJoin = null;
+  pendingJoin = null; ruletaAnimando = false; ultimaHabilidadIdConocida = null;
+  
+  const slotHud = document.getElementById('hud-habilidad-slot');
+  if (slotHud) slotHud.innerHTML = '<span id="hud-habilidad" class="hud-valor">—</span>';
+  const btnHabEl = document.getElementById('btn-habilidad');
+  if (btnHabEl) {
+    btnHabEl.style.display = '';
+    btnHabEl.disabled = true;
+    btnHabEl.textContent = 'USAR [T]';
+    btnHabEl.className = 'btn-habilidad';
+  }
+  const slotWrapEl = document.getElementById('hud-habilidad-slot-wrap');
+  if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
+
+  const flotante = document.getElementById('ruleta-flotante');
+  if (flotante) flotante.classList.remove('visible');
+
+  const slotCofre = document.getElementById('cofre-ruleta-slot');
+  if (slotCofre) slotCofre.classList.remove('visible');
+  const trackCofre = document.getElementById('cofre-ruleta-track');
+  if (trackCofre) { trackCofre.innerHTML = ''; trackCofre.style.transform = 'translateY(0px)'; }
+  const estadoCofreTxt = document.getElementById('cofre-estado-texto');
+  if (estadoCofreTxt) estadoCofreTxt.textContent = 'Listo para abrir';
+  const btnAbrirCofre = document.getElementById('btn-abrir-cofre');
+  if (btnAbrirCofre) {
+    btnAbrirCofre.style.display = 'inline-block';
+    btnAbrirCofre.disabled = false;
+    btnAbrirCofre.textContent = 'ABRIR COFRE';
+  }
+  const otorgadaEl = document.getElementById('cofre-habilidad-otorgada');
+  if (otorgadaEl) { otorgadaEl.textContent = ''; otorgadaEl.classList.remove('visible'); }
+
   const btnListo = document.getElementById('btn-listo-lobby');
   if (btnListo) { btnListo.textContent = 'NO LISTO'; btnListo.className = 'btn btn-outline'; }
   const codigoDisplay = document.getElementById('display-codigo-sala');
@@ -146,6 +249,66 @@ function iniciarTransicionUnion(codigo) {
 // SISTEMA DE AUDIO: se desbloquea con el primer clic en cualquier parte de la pantalla
 let volumenActivado = localStorage.getItem('habitaliaVolumen') !== '0';
 let audioDesbloqueado = false;
+let audioCtx = null;
+let musicInterval = null;
+
+function iniciarMusicaFondo() {
+  if (musicInterval) return;
+  const notas = [220, 246.94, 277.18, 329.63, 369.99, 440, 493.88, 554.37];
+  let index = 0;
+  musicInterval = setInterval(() => {
+    if (!volumenActivado || !audioDesbloqueado) return;
+    try {
+      if (!audioCtx && typeof window.AudioContext !== 'undefined') {
+        audioCtx = window.__habitaliaAudioContext || new window.AudioContext();
+      }
+      if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notas[index % notas.length], audioCtx.currentTime);
+      index++;
+
+      gain.gain.setValueAtTime(0.025, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.35);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.4);
+    } catch (e) {}
+  }, 450);
+}
+
+function agregarNotificacion(texto) {
+  const contenedor = document.getElementById('notificaciones');
+  if (!contenedor) return;
+  const item = document.createElement('div');
+  item.className = 'notificacion';
+  item.textContent = texto;
+  contenedor.appendChild(item);
+  while (contenedor.children.length > 3) {
+    contenedor.removeChild(contenedor.firstChild);
+  }
+  setTimeout(() => {
+    item.classList.add('salida');
+    setTimeout(() => item.remove(), 300);
+  }, 2500);
+}
+
+function mostrarAlertaEfecto(texto, dur = 3000) {
+  const el = document.getElementById('alerta-efecto');
+  if (!el) return;
+  el.textContent = texto;
+  el.classList.add('visible');
+  clearTimeout(window.__alertaEfectoTimer);
+  window.__alertaEfectoTimer = setTimeout(() => {
+    el.classList.remove('visible');
+  }, dur);
+}
 
 function actualizarIconoVolumen() {
   const btnVol = document.getElementById('btn-volumen');
@@ -161,6 +324,7 @@ function desbloquearAudio() {
   if (typeof window.AudioContext !== 'undefined' && window.__habitaliaAudioContext === undefined) {
     window.__habitaliaAudioContext = new window.AudioContext();
   }
+  iniciarMusicaFondo();
 }
 
 document.addEventListener('click', desbloquearAudio);
@@ -612,6 +776,161 @@ socket.on('mostrarReglas', () => {
   mostrarView('rules');
 });
 
+// VISTA 4.5: COFRE DE HABILIDAD
+let cofreAbiertoLocal = false;
+let cofreJugadoresLista = [];
+let cofreAbiertosIds = [];
+socket.on('mostrarCofreHabilidad', ({ codigo, jugadores, tiempo }) => {
+  cofreAbiertoLocal = false;
+  cofreJugadoresLista = jugadores;
+  cofreAbiertosIds = [];
+  mostrarView('cofreHabilidad');
+  const btnAbrir = document.getElementById('btn-abrir-cofre');
+  const btnContinuar = document.getElementById('btn-cofre-continuar');
+  const estadoTxt = document.getElementById('cofre-estado-texto');
+  const tiempoEl = document.getElementById('cofre-tiempo');
+  const otorgadaEl = document.getElementById('cofre-habilidad-otorgada');
+  const slotCofre = document.getElementById('cofre-ruleta-slot');
+  const trackCofre = document.getElementById('cofre-ruleta-track');
+  if (slotCofre) slotCofre.classList.remove('visible');
+  if (trackCofre) { trackCofre.innerHTML = ''; trackCofre.style.transform = 'translateY(0px)'; }
+  if (btnAbrir) { btnAbrir.disabled = false; btnAbrir.style.display = 'inline-block'; btnAbrir.textContent = 'ABRIR COFRE'; }
+  if (btnContinuar) { btnContinuar.disabled = !soyHost; btnContinuar.style.display = soyHost ? 'inline-block' : 'none'; }
+  if (estadoTxt) estadoTxt.textContent = 'Listo para abrir';
+  if (otorgadaEl) { otorgadaEl.textContent = ''; otorgadaEl.classList.remove('visible'); }
+
+  let resto = Math.round(tiempo / 1000);
+  if (tiempoEl) tiempoEl.textContent = resto + 's';
+  clearInterval(window.__cofreTimer);
+  window.__cofreTimer = setInterval(() => {
+    resto--;
+    if (tiempoEl) tiempoEl.textContent = Math.max(0, resto) + 's';
+    if (resto <= 0) clearInterval(window.__cofreTimer);
+  }, 1000);
+
+  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds);
+});
+
+function renderizarListaCofreJugadores(jugadores, abiertosIds) {
+  const lista = document.getElementById('cofre-lista-jugadores');
+  if (!lista) return;
+  lista.innerHTML = '';
+  jugadores.forEach(j => {
+    const abierto = abiertosIds.includes(j.id);
+    const div = document.createElement('div');
+    div.className = 'cofre-jugador-item';
+    let estadoHTML;
+    if (abierto && j.habilidad) {
+      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">${j.habilidad.emoji} ${j.habilidad.nombre}</span>`;
+    } else {
+      estadoHTML = `<span style="margin-left:auto" class="${abierto ? 'abierto-ok' : 'abierto-pendiente'}">${abierto ? '✅ Abierto' : '⏳ Esperando'}</span>`;
+    }
+    div.innerHTML = `<span>${j.nombre}</span> ${estadoHTML}`;
+    lista.appendChild(div);
+  });
+}
+
+function renderizarListaCofreJugadores(jugadores, abiertosIds) {
+  const lista = document.getElementById('cofre-lista-jugadores');
+  if (!lista) return;
+  lista.innerHTML = '';
+  jugadores.forEach(j => {
+    const abierto = abiertosIds.includes(j.id);
+    const div = document.createElement('div');
+    div.className = 'cofre-jugador-item';
+    div.innerHTML = `<span>${j.nombre}</span> <span style="margin-left:auto" class="${abierto ? 'abierto-ok' : 'abierto-pendiente'}">${abierto ? '✅ Abierto' : '⏳ Esperando'}</span>`;
+    lista.appendChild(div);
+  });
+}
+
+document.getElementById('btn-abrir-cofre')?.addEventListener('click', () => {
+  if (cofreAbiertoLocal) return;
+  cofreAbiertoLocal = true;
+  const btn = document.getElementById('btn-abrir-cofre');
+  if (btn) {
+    btn.style.display = 'none';
+    btn.textContent = 'Abriendo cofre...';
+  }
+  const estadoTxt = document.getElementById('cofre-estado-texto');
+  if (estadoTxt) estadoTxt.textContent = 'Abriendo cofre...';
+  socket.emit('abrirCofreHabilidad', { codigo: salaActual });
+});
+
+function iniciarRuletaCofreHabilidad(habilidadRealId, onTerminado) {
+  const slotCofre = document.getElementById('cofre-ruleta-slot');
+  const trackCofre = document.getElementById('cofre-ruleta-track');
+  const estadoTxt = document.getElementById('cofre-estado-texto');
+  if (estadoTxt) estadoTxt.textContent = '¡Girando ruleta de habilidad!';
+  if (slotCofre) slotCofre.classList.add('visible');
+
+  const items = [];
+  for (let i = 0; i < 5; i++) {
+    const arr = [...TODAS_HABILIDADES_DISPONIBLES].sort(() => Math.random() - 0.5);
+    items.push(...arr);
+  }
+  const realObj = TODAS_HABILIDADES_DISPONIBLES.find(h => h.id === habilidadRealId) || { id: habilidadRealId, nombre: habilidadRealId, emoji: '✨' };
+  items.push(realObj);
+  const targetIndex = items.length - 1;
+
+  if (trackCofre) {
+    trackCofre.innerHTML = '';
+    items.forEach(h => {
+      const div = document.createElement('div');
+      div.className = 'cofre-ruleta-item';
+      div.innerHTML = `<span>${h.emoji}</span><span>${h.nombre}</span>`;
+      trackCofre.appendChild(div);
+    });
+
+    const itemHeight = 64;
+    const finalY = -targetIndex * itemHeight;
+    trackCofre.style.transition = 'none';
+    trackCofre.style.transform = 'translateY(0px)';
+    void trackCofre.offsetWidth;
+    trackCofre.style.transition = 'transform 2.2s cubic-bezier(0.12, 0.85, 0.12, 1)';
+    trackCofre.style.transform = `translateY(${finalY}px)`;
+  }
+
+  setTimeout(() => {
+    if (slotCofre) {
+      slotCofre.classList.add('cofre-ruleta-brillo');
+      setTimeout(() => slotCofre.classList.remove('cofre-ruleta-brillo'), 800);
+    }
+    if (typeof onTerminado === 'function') onTerminado();
+  }, 2200);
+}
+
+document.getElementById('btn-cofre-continuar')?.addEventListener('click', () => {
+  if (!soyHost) return;
+  socket.emit('continuarPartida', { codigo: salaActual });
+});
+
+socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
+  cofreAbiertosIds = abiertos || [];
+  const j = cofreJugadoresLista.find(x => x.id === jugadorId);
+  if (j) j.habilidad = habilidad;
+  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds);
+  if (jugadorId === socket.id) {
+    iniciarRuletaCofreHabilidad(habilidad, () => {
+      const habObj = {
+        sprint: { nombre: 'Sprint de Obra', emoji: '⚡', desc: '+65% velocidad 5s' },
+        casco: { nombre: 'Casco Blindado', emoji: '🛡️', desc: 'Inmune a trampas 6s' },
+        iman: { nombre: 'Imán de Contratos', emoji: '🧲', desc: 'Atrae contratos 5s' },
+        plano: { nombre: 'Fantasma', emoji: '👻', desc: 'Atraviesa muros 4s' },
+        doble: { nombre: 'Doble Firma', emoji: '✍️', desc: 'Contratos dobles 5s' },
+        dron: { nombre: 'Dron Topográfico', emoji: '📡', desc: 'Flecha hacia el Cofre Sorpresa Dorado más cercano.' }
+      }[habilidad] || { nombre: habilidad, emoji: '✨', desc: 'Habilidad especial' };
+
+      const estadoTxt = document.getElementById('cofre-estado-texto');
+      if (estadoTxt) estadoTxt.textContent = `¡Has obtenido ${habObj.emoji} ${habObj.nombre}!`;
+      const otorgada = document.getElementById('cofre-habilidad-otorgada');
+      if (otorgada) {
+        otorgada.innerHTML = `<div>¡Habilidad desbloqueada!</div><div style="font-size:1.1rem;margin-top:4px">${habObj.emoji} ${habObj.nombre}</div><div style="font-size:0.85rem;font-weight:600;margin-top:2px;opacity:0.85">${habObj.desc}</div>`;
+        otorgada.classList.add('visible');
+      }
+    });
+  }
+});
+
 // VISTA 5: CUENTA ATRÁS
 socket.on('iniciarCuentaAtras', () => {
   mostrarView('countdown');
@@ -708,11 +1027,11 @@ function actualizarHUDPosicion() {
   const el = document.getElementById('hud-posicion');
   if (!el) return;
   if (pos === null || total === 0) {
-    el.textContent = '—';
+    el.textContent = '0';
     el.classList.remove('posicion-lider');
     return;
   }
-  el.textContent = `${pos}º / ${total}`;
+  el.textContent = pos;
   if (pos === 1) {
     el.classList.add('posicion-lider');
   } else {
@@ -723,6 +1042,7 @@ function actualizarHUDPosicion() {
   socket.on('comenzarJuego', ({ mapa, jugadores }) => {
     mapaActual = mapa;
     estadoJuegoActual = {};
+    ruletaAnimando = false;
     // Reset del seguimiento de posiciones para la nueva partida
     Object.keys(tiempoAlcanzadoContratos).forEach(k => delete tiempoAlcanzadoContratos[k]);
     Object.keys(contratosPreviosPorId).forEach(k => delete contratosPreviosPorId[k]);
@@ -738,18 +1058,51 @@ function actualizarHUDPosicion() {
     mCtx = minimapa.getContext('2d');
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
-  // Movimiento: solo W,A,S,D (e.code + e.key)
+  // Tecla única T (y t) para habilidad o clic en botón del HUD
+  function usarHabilidad() {
+    const yo = estadoJuegoActual[socket.id];
+    console.log('[CLICK HABILIDAD]', yo);
+    if (yo && yo.habilidad && !yo.habilidadActiva) {
+      const enEnfriamiento = yo.habilidadUsada && Date.now() < yo.habilidadUsada;
+      if (!enEnfriamiento && !yo.habilidadGastada) {
+        yo.habilidadGastada = true;
+        const btnHab = document.getElementById('btn-habilidad');
+        const slotWrapEl = document.getElementById('hud-habilidad-slot-wrap');
+        if (btnHab) {
+          btnHab.textContent = 'GASTADA';
+          btnHab.className = 'btn-habilidad gastada';
+          btnHab.disabled = true;
+          btnHab.style.cssText = 'background-color: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; opacity: 0.45 !important; cursor: not-allowed !important;';
+        }
+        if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
+        socket.emit('usarHabilidad', { codigo: salaActual });
+      }
+    }
+  }
+
+  // Tecla única T (y t) para habilidad o clic en botón del HUD
   function onKeyDownJuego(e) {
+    const targetTag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select') return;
+
     const k = (e.key || '').toLowerCase();
     const code = e.code;
     if (code === 'KeyW' || k === 'w') { teclas['KeyW'] = true; teclas['w'] = true; }
     if (code === 'KeyA' || k === 'a') { teclas['KeyA'] = true; teclas['a'] = true; }
     if (code === 'KeyS' || k === 's') { teclas['KeyS'] = true; teclas['s'] = true; }
     if (code === 'KeyD' || k === 'd') { teclas['KeyD'] = true; teclas['d'] = true; }
-    const yo = estadoJuegoActual[socket.id];
-    if (code === 'KeyE' && yo && yo.habilidad && !yo.habilidadActiva) {
-      socket.emit('usarHabilidad', { codigo: salaActual });
+    if (code === 'KeyT' || k === 't') {
+      e.preventDefault();
+      usarHabilidad();
     }
+  }
+
+  const btnHab = document.getElementById('btn-habilidad');
+  if (btnHab) {
+    btnHab.onclick = (e) => {
+      e.stopPropagation();
+      usarHabilidad();
+    };
   }
   function onKeyUpJuego(e) {
     const k = (e.key || '').toLowerCase();
@@ -774,22 +1127,25 @@ function resizeCanvas() {
   canvas.height = window.innerHeight;
 }
 
-socket.on('estadoJuego', ({ jugadores, contratos, trampas, cofres }) => {
+socket.on('estadoJuego', ({ jugadores, contratos, cofres, cofresSorpresa }) => {
   registrarAvanceContratos(jugadores);
+  const miId = socket.id;
   estadoJuegoActual = {};
-  jugadores.forEach(j => { estadoJuegoActual[j.id] = j; });
+  (jugadores || []).forEach(j => {
+    estadoJuegoActual[j.id] = j;
+  });
   if (mapaActual) {
-    mapaActual.contratos.forEach(c => {
-      const actual = contratos.find(cc => cc.id === c.id);
+    (mapaActual.contratos || []).forEach(c => {
+      const actual = (contratos || []).find(cc => cc.id === c.id);
       if (actual) { c.recogido = actual.recogido; c.x = actual.x; c.y = actual.y; }
     });
-    mapaActual.trampas.forEach(t => {
-      const actual = trampas.find(tt => tt.id === t.id);
-      if (actual) { t.activa = actual.activa; t.x = actual.x; t.y = actual.y; }
+    (mapaActual.cofres || []).forEach(k => {
+      const actual = (cofres || []).find(kk => kk.id === k.id);
+      if (actual) { k.activa = actual.activa; k.x = actual.x; k.y = actual.y; k.sorpresa = actual.sorpresa; }
     });
-    mapaActual.cofres.forEach(k => {
-      const actual = cofres.find(kk => kk.id === k.id);
-      if (actual) { k.activa = actual.activa && !actual.recogido; k.x = actual.x; k.y = actual.y; }
+    (mapaActual.cofresSorpresa || []).forEach(k => {
+      const actual = (cofresSorpresa || []).find(kk => kk.id === k.id);
+      if (actual) { k.activa = actual.activa; k.x = actual.x; k.y = actual.y; k.sorpresa = actual.sorpresa; }
     });
   }
 });
@@ -811,7 +1167,7 @@ function bucleJuego() {
 
   ctx.fillStyle = '#7f8c8d';
   if (mapaActual) {
-    mapaActual.paredes.forEach(p => {
+    (mapaActual.paredes || []).forEach(p => {
       ctx.fillRect(p.x, p.y, p.w, p.h);
       ctx.strokeStyle = '#2c3e50';
       ctx.lineWidth = 3;
@@ -820,7 +1176,7 @@ function bucleJuego() {
 
     // Contratos (📄)
     ctx.fillStyle = '#f1c40f';
-    mapaActual.contratos.forEach(c => {
+    (mapaActual.contratos || []).forEach(c => {
       if (!c.recogido) {
         ctx.font = '24px Arial';
         ctx.textAlign = 'center';
@@ -830,7 +1186,7 @@ function bucleJuego() {
     });
 
     // Trampas
-    mapaActual.trampas.forEach(t => {
+    (mapaActual.trampas || []).forEach(t => {
       if (t.activa) {
         ctx.font = '24px Arial';
         ctx.textAlign = 'center';
@@ -839,30 +1195,43 @@ function bucleJuego() {
       }
     });
 
-    // Cofres Sorpresa (dibujo cridaner con brillo)
-    mapaActual.cofres.forEach(k => {
+    // Cofres normales (📦)
+    (mapaActual.cofres || []).forEach(k => {
       if (k.activa && !k.recogido) {
-        const grad = ctx.createRadialGradient(k.x, k.y, 4, k.x, k.y, 26);
-        grad.addColorStop(0, 'rgba(243,156,18,0.9)');
-        grad.addColorStop(1, 'rgba(243,156,18,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(k.x, k.y, 26, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#f1c40f';
-        ctx.fillRect(k.x - 11, k.y - 11, 22, 22);
-        ctx.strokeStyle = '#d35400';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(k.x - 11, k.y - 11, 22, 22);
-        ctx.fillStyle = '#fff';
-        ctx.font = '18px Arial';
+        ctx.font = '22px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('💎', k.x, k.y + 2);
+        ctx.fillText('📦', k.x, k.y);
       }
     });
 
-      Object.values(estadoJuegoActual).forEach(j => {
+    // Cofres Sorpresa dorados (🏆 / 💎) con aura dorada animada
+    const pulso = 1 + 0.18 * Math.sin(Date.now() / 180);
+    const radioAura = 30 * pulso;
+    (mapaActual.cofresSorpresa || []).forEach(k => {
+      if (k.activa && !k.recogido) {
+        const grad = ctx.createRadialGradient(k.x, k.y, 4, k.x, k.y, radioAura);
+        grad.addColorStop(0, 'rgba(255,215,0,0.9)');
+        grad.addColorStop(1, 'rgba(255,215,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(k.x, k.y, radioAura, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(k.x - 13, k.y - 13, 26, 26);
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(k.x - 13, k.y - 13, 26, 26);
+
+        ctx.font = '20px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🏆', k.x, k.y + 1);
+      }
+    });
+
+    Object.values(estadoJuegoActual || {}).forEach(j => {
         ctx.fillStyle = j.color;
         ctx.beginPath();
         ctx.arc(j.x, j.y, 14, 0, Math.PI * 2);
@@ -886,15 +1255,133 @@ function bucleJuego() {
         ctx.textAlign = 'center';
         ctx.fillText(etiqueta, j.x, j.y - 22);
       });
+
+    // Dron Topográfico: anillo radar sutil + flecha guía hacia el Cofre Sorpresa Dorado más cercano
+    if (yo && yo.habilidad && yo.habilidad.id === 'dron' && yo.habilidadActiva && mapaActual) {
+      let masCercano = null;
+      let mejorDist = Infinity;
+      for (const c of mapaActual.cofresSorpresa || []) {
+        if (!c.activa || c.recogido) continue;
+        const d = Math.hypot(c.x - yo.x, c.y - yo.y);
+        if (d < mejorDist) { mejorDist = d; masCercano = c; }
+      }
+      if (masCercano) {
+        const ang = Math.atan2(masCercano.y - yo.y, masCercano.x - yo.x);
+        const radioAnillo = 42;
+        const radioBase = 30;
+        const radioPunta = radioBase + 16;
+        // Anillo radar sutil
+        ctx.beginPath();
+        ctx.arc(yo.x, yo.y, radioAnillo, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(6, 182, 212, 0.30)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Flecha guía (contorno oscuro)
+        const puntaX = yo.x + Math.cos(ang) * radioPunta;
+        const puntaY = yo.y + Math.sin(ang) * radioPunta;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(yo.x, yo.y);
+        ctx.lineTo(puntaX, puntaY);
+        ctx.stroke();
+        // Flecha brillante cian
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(yo.x, yo.y);
+        ctx.lineTo(puntaX, puntaY);
+        ctx.stroke();
+        // Punta de flecha rellena
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.moveTo(puntaX, puntaY);
+        ctx.lineTo(puntaX + Math.cos(ang + 2.5) * 8, puntaY + Math.sin(ang + 2.5) * 8);
+        ctx.lineTo(puntaX + Math.cos(ang - 2.5) * 8, puntaY + Math.sin(ang - 2.5) * 8);
+        ctx.fill();
+      }
+    }
   }
 
   ctx.restore();
 
   if (yo) {
-    document.getElementById('hud-contratos').textContent = `${yo.contratos} / 20`;
+    document.getElementById('hud-contratos').textContent = `${Math.min(20, yo.contratos)} / 20`;
     document.getElementById('hud-personaje').textContent = yo.rol;
     const hudHab = document.getElementById('hud-habilidad');
-    if (hudHab) hudHab.textContent = yo.habilidad ? (yo.habilidadActiva ? '· ' + yo.habilidad.nombre : yo.habilidad.nombre + ' ✓') : '';
+    const btnHabEl = document.getElementById('btn-habilidad');
+    const slotWrapEl = document.getElementById('hud-habilidad-slot-wrap');
+
+    if (yo.habilidad) {
+      const habObj = {
+        sprint: { nombre: 'Sprint', emoji: '⚡' },
+        casco: { nombre: 'Blindado', emoji: '🛡️' },
+        iman: { nombre: 'Imán', emoji: '🧲' },
+        plano: { nombre: 'Fantasma', emoji: '👻' },
+        doble: { nombre: 'Doble', emoji: '✍️' },
+        dron: { nombre: 'Dron', emoji: '📡' }
+      }[yo.habilidad.id] || { nombre: yo.habilidad.nombre, emoji: '✨' };
+
+      // Detectar nueva habilidad asignada para iniciar ruleta
+      if (yo.habilidad.id !== ultimaHabilidadIdConocida) {
+        ultimaHabilidadIdConocida = yo.habilidad.id;
+        iniciarRuletaHabilidad(yo.habilidad.id);
+      }
+
+      if (true) {
+        if (slotWrapEl) {
+          if (yo.habilidadGastada) {
+            slotWrapEl.classList.add('hud-habilidad-gastada');
+          } else {
+            slotWrapEl.classList.remove('hud-habilidad-gastada');
+          }
+        }
+
+        if (hudHab) {
+          hudHab.textContent = `${habObj.emoji} ${habObj.nombre}`;
+          hudHab.classList.remove('habilidad-apagada');
+        }
+        if (btnHabEl) {
+          btnHabEl.style.display = '';
+          if (yo.habilidadActiva) {
+            btnHabEl.textContent = '¡ACTIVA!';
+            btnHabEl.className = 'btn-habilidad activa';
+            btnHabEl.disabled = true;
+            btnHabEl.style.pointerEvents = 'auto';
+            btnHabEl.style.backgroundColor = '#22c55e';
+            btnHabEl.style.color = '#ffffff';
+            btnHabEl.style.borderColor = '#16a34a';
+            btnHabEl.style.opacity = '1';
+            btnHabEl.style.cursor = 'pointer';
+          } else if (yo.habilidadGastada) {
+            if (slotWrapEl) slotWrapEl.classList.add('hud-habilidad-gastada');
+            btnHabEl.textContent = 'GASTADA';
+            btnHabEl.className = 'btn-habilidad gastada';
+            btnHabEl.disabled = true;
+            btnHabEl.style.cssText = 'background-color: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; opacity: 0.45 !important; cursor: not-allowed !important;';
+          } else {
+            if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
+            btnHabEl.disabled = false;
+            btnHabEl.textContent = 'USAR [T]';
+            btnHabEl.className = 'btn-habilidad listo';
+            btnHabEl.style.cssText = 'pointer-events: auto !important; background-color: #22c55e !important; color: #ffffff !important; border-color: #16a34a !important; opacity: 1 !important; cursor: pointer !important;';
+            console.log('[DEBUG HABILIDAD]', yo.habilidad, yo.habilidadGastada, btnHabEl?.className);
+          }
+        }
+      }
+    } else {
+      ultimaHabilidadIdConocida = null;
+      if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
+      if (hudHab) {
+        hudHab.textContent = '—';
+        hudHab.classList.add('habilidad-apagada');
+      }
+      if (btnHabEl) {
+        btnHabEl.textContent = 'USAR [T]';
+        btnHabEl.disabled = true;
+        btnHabEl.className = 'btn-habilidad';
+      }
+    }
   }
 
   actualizarHUDPosicion();
@@ -904,23 +1391,29 @@ function bucleJuego() {
   mCtx.fillStyle = 'rgba(255,255,255,0.2)';
   mCtx.fillRect(0, 0, 150, 150);
   if (mapaActual) {
-    mapaActual.paredes.forEach(p => {
+    (mapaActual.paredes || []).forEach(p => {
       mCtx.fillStyle = '#7f8c8d';
       mCtx.fillRect(p.x * escala, p.y * escala, p.w * escala, p.h * escala);
     });
-    mapaActual.contratos.forEach(c => {
+    (mapaActual.contratos || []).forEach(c => {
       if (!c.recogido) {
         mCtx.fillStyle = '#f1c40f';
         mCtx.fillRect(c.x * escala - 1, c.y * escala - 1, 2, 2);
       }
     });
-    mapaActual.cofres.forEach(k => {
+    (mapaActual.cofres || []).forEach(k => {
       if (k.activa && !k.recogido) {
-        mCtx.fillStyle = '#f39c12';
-        mCtx.fillRect(k.x * escala - 2, k.y * escala - 2, 4, 4);
+        mCtx.fillStyle = '#b45309';
+        mCtx.fillRect(k.x * escala - 1.5, k.y * escala - 1.5, 3, 3);
       }
     });
-    Object.values(estadoJuegoActual).forEach(j => {
+    (mapaActual.cofresSorpresa || []).forEach(k => {
+      if (k.activa && !k.recogido) {
+        mCtx.fillStyle = '#f59e0b';
+        mCtx.fillRect(k.x * escala - 2.5, k.y * escala - 2.5, 5, 5);
+      }
+    });
+    Object.values(estadoJuegoActual || {}).forEach(j => {
       mCtx.fillStyle = j.id === miId ? '#fff' : j.color;
       mCtx.fillRect(j.x * escala - 2, j.y * escala - 2, 4, 4);
     });
@@ -933,12 +1426,12 @@ socket.on('habilidadActivada', ({ jugadorId, habilidad }) => {
   const j = estadoJuegoActual[jugadorId];
   if (!j) return;
   j.habilidadActiva = true;
-  const msg = document.getElementById('mensaje-habilidad');
-  if (msg) {
-    msg.textContent = `${j.nombre}: ${habilidad}`;
-    msg.style.display = 'block';
-    setTimeout(() => { msg.style.display = 'none'; }, 3000);
+  if (jugadorId === socket.id) {
+    const slotWrapEl = document.getElementById('hud-habilidad-slot-wrap');
+    if (slotWrapEl) slotWrapEl.classList.add('hud-habilidad-gastada');
   }
+  const habObj = TODAS_HABILIDADES_DISPONIBLES.find(h => h.id === habilidad) || { nombre: habilidad, emoji: '✨' };
+  mostrarAlertaEfecto(`${j.nombre} · ${habObj.emoji} ${habObj.nombre} · Efecto activo`, 4000);
 });
 
 // Contratos que aparecen dinámicamente durante la partida
@@ -954,12 +1447,12 @@ socket.on('contratoCreado', ({ contratoId, x, y }) => {
 
 socket.on('contratoRecogido', ({ jugadorId, contratos }) => {
   const j = estadoJuegoActual[jugadorId];
-  if (j) j.contratos = contratos;
+  if (j) j.contratos = Math.min(20, contratos);
 });
 
 socket.on('contratosPerdidos', ({ jugadorId, contratos }) => {
   const j = estadoJuegoActual[jugadorId];
-  if (j) j.contratos = contratos;
+  if (j) j.contratos = Math.min(20, contratos);
 });
 
 const TRAMPA_DATOS = {
@@ -1012,15 +1505,19 @@ function ocultarAvisoTrampa() {
   window.__avisoTrampaInterval = null;
 }
 
-socket.on('trampaPisada', ({ jugadorId, tipo }) => {
+socket.on('trampaPisada', ({ jugadorId, tipo, sorpresa, individual }) => {
   const j = estadoJuegoActual[jugadorId];
-  if (!j) return;
-  const msg = document.getElementById('mensaje-trampa');
-  msg.textContent = `${j.nombre}: ${TRAMPA_NOMBRE[tipo] || tipo}`;
-  msg.className = 'trampa-mensaje tipo-' + (tipo || 'desconocido');
-  msg.style.display = 'block';
-  if (mensajeTrampaTemporizador) clearTimeout(mensajeTrampaTemporizador);
-  mensajeTrampaTemporizador = setTimeout(() => { msg.style.display = 'none'; }, 3000);
+  const nombre = j ? j.nombre : 'Alguien';
+  const nombreTrampa = TRAMPA_NOMBRE[tipo] || tipo;
+  if (individual && jugadorId === socket.id) {
+    agregarNotificacion(`⚠️ Cofre trampa: ${nombreTrampa}`);
+    mostrarAlertaEfecto(`⚠️ ${nombreTrampa} · Efecto activo`, 4000);
+  } else {
+    agregarNotificacion(`📦 ${nombre} activó ${nombreTrampa}`);
+    if (jugadorId === socket.id) {
+      mostrarAlertaEfecto(`⚠️ ${nombreTrampa} · Efecto activo`, 4000);
+    }
+  }
 
   const datos = TRAMPA_DATOS[tipo] || {};
   const esYo = jugadorId === socket.id;
@@ -1028,30 +1525,28 @@ socket.on('trampaPisada', ({ jugadorId, tipo }) => {
     efectoActivo = { tipo, fin: Date.now() + datos.dur, color: datos.color };
     setTimeout(() => { if (efectoActivo && efectoActivo.tipo === tipo) efectoActivo = null; }, datos.dur);
   }
-  if (esYo) {
-    mostrarAvisoTrampa({
-      tipo, quien: j.nombre, dur: datos.dur || 3000,
-      icono: datos.icono, titulo: datos.titulo, desc: datos.desc, color: datos.color
-    });
-  }
 });
 
 // Cofre Sorpresa recogido: notificación visible para todos
-socket.on('cofreRecogido', ({ jugadorId, nombre, tipo }) => {
-  const j = estadoJuegoActual[jugadorId];
-  const quien = nombre || (j ? j.nombre : 'Un jugador');
-  const msg = document.getElementById('mensaje-trampa');
-  msg.textContent = `${quien} abrió el Cofre Sorpresa y activó ${TRAMPA_NOMBRE[tipo] || tipo} para todos los demás`;
-  msg.className = 'trampa-mensaje tipo-cofre';
-  msg.style.display = 'block';
-  if (mensajeTrampaTemporizador) clearTimeout(mensajeTrampaTemporizador);
-  mensajeTrampaTemporizador = setTimeout(() => { msg.style.display = 'none'; }, 5000);
+socket.on('cofreRecogido', ({ jugadorId, nombre, tipo, sorpresa }) => {
+  const quien = nombre || 'Un jugador';
+  const nombreTrampa = TRAMPA_NOMBRE[tipo] || tipo;
+  if (sorpresa) {
+    agregarNotificacion(`🏆 ${quien} abrió Cofre Sorpresa (${nombreTrampa})`);
+    mostrarAlertaEfecto(`🏆 Cofre Sorpresa: ${nombreTrampa} aplicado a rivales`, 4500);
+  } else {
+    agregarNotificacion(`📦 ${quien} abrió un cofre`);
+  }
+});
 
-  const datos = TRAMPA_DATOS[tipo] || {};
-  mostrarAvisoTrampa({
-    tipo, quien: quien + ' abrió el cofre', dur: 3500,
-    icono: '💎', titulo: 'COFRE SORPRESA', desc: datos.desc || 'Efecto activado para todos', color: '#f59e0b'
-  });
+// Resultado del Cofre Normal misterioso (abridor)
+socket.on('cofreNormalResultado', ({ resultado, trampa, nombre, habilidad, contratos }) => {
+  if (resultado === 'cheque') {
+    agregarNotificacion('💸 ¡CHEQUE EN BLANCO! +6 Contratos');
+    mostrarAlertaEfecto('💸 ¡CHEQUE EN BLANCO! +6 Contratos', 4500);
+  } else if (resultado === 'habilidad' && habilidad) {
+    agregarNotificacion(`🎁 ¡Habilidad obtenida! ${habilidad.emoji} ${habilidad.nombre} - lista para usar`);
+  }
 });
 
 socket.on('cofreCreado', ({ cofreId, x, y }) => {
@@ -1096,6 +1591,20 @@ socket.on('partidaFinalizada', ({ podio, sala }) => {
 document.getElementById('btn-volver-jugar').onclick = () => {
   socket.emit('volverLobby', { codigo: salaActual });
   listo = false;
+  const slotCofre = document.getElementById('cofre-ruleta-slot');
+  if (slotCofre) slotCofre.classList.remove('visible');
+  const trackCofre = document.getElementById('cofre-ruleta-track');
+  if (trackCofre) { trackCofre.innerHTML = ''; trackCofre.style.transform = 'translateY(0px)'; }
+  const estadoCofreTxt = document.getElementById('cofre-estado-texto');
+  if (estadoCofreTxt) estadoCofreTxt.textContent = 'Listo para abrir';
+  const btnAbrirCofre = document.getElementById('btn-abrir-cofre');
+  if (btnAbrirCofre) {
+    btnAbrirCofre.style.display = 'inline-block';
+    btnAbrirCofre.disabled = false;
+    btnAbrirCofre.textContent = 'ABRIR COFRE';
+  }
+  const otorgadaEl = document.getElementById('cofre-habilidad-otorgada');
+  if (otorgadaEl) { otorgadaEl.textContent = ''; otorgadaEl.classList.remove('visible'); }
   const btnListoEl = document.getElementById('btn-listo-lobby');
   if (btnListoEl) { btnListoEl.textContent = 'NO LISTO'; btnListoEl.className = 'btn btn-outline'; }
   mostrarView('lobby');
@@ -1139,5 +1648,3 @@ function mostrarToastPersonajeOcupado() {
     setTimeout(() => { el.style.display = 'none'; el.classList.remove('salida'); }, 300);
   }, 3000);
 }
-
-renderizarCarruselBots();

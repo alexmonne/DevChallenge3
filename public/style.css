@@ -709,6 +709,113 @@ button {
   .rules-reading-bar { width: 100%; order: 3; }
 }
 
+/* Habilidades especiales (reglas) */
+.habilidades-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 10px;
+}
+.habilidad-item {
+  background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 14px 12px;
+  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+  min-height: 150px; box-sizing: border-box;
+}
+.habilidad-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.habilidad-emoji { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem; flex: 0 0 44px; border: 1px solid transparent; }
+.habilidad-tag { font-size: 0.7rem; font-weight: 800; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
+.habilidad-item strong { display: block; color: #0f172a; font-size: 1.05rem; line-height: 1.2; }
+.habilidad-item p { font-size: 0.92rem; color: #64748b; line-height: 1.5; margin: 0; }
+.rules-icon-habilidades { background: #f0f9ff; border-color: #bae6fd; }
+
+/* Pantalla del Cofre de Habilidad */
+#view-cofre-habilidad.active { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; box-sizing: border-box; }
+.cofre-wrap { width: 100%; display: flex; justify-content: center; }
+.cofre-card {
+  max-width: 560px; width: 100%; background: var(--color-surface); border: 1px solid #e2e8f0;
+  border-radius: 24px; padding: 32px 28px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
+  text-align: center;
+}
+.cofre-header { margin-bottom: 18px; }
+.cofre-badge { display: inline-block; padding: 6px 14px; border-radius: 999px; background: #fff7ed; border: 1px solid #fed7aa; color: #c2410c; font-size: 0.76rem; font-weight: 800; letter-spacing: 1.4px; margin-bottom: 10px; }
+.cofre-title { margin: 0 0 6px; font-size: 2rem; line-height: 1.1; color: var(--color-primary); }
+.cofre-sub { margin: 0; color: #64748b; font-size: 0.98rem; }
+.cofre-timer-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 0 6px; }
+.cofre-label { font-size: 0.85rem; color: #64748b; font-weight: 700; }
+.cofre-tiempo { font-size: 1.75rem; font-weight: 900; color: var(--color-secondary); letter-spacing: -0.5px; }
+.cofre-estado { margin: 10px 0 16px; font-size: 0.95rem; color: #475569; font-weight: 700; min-height: 1.4em; }
+.cofre-jugadores { margin-top: 18px; text-align: left; }
+.cofre-jugadores-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; margin-bottom: 8px; font-weight: 800; }
+.cofre-lista { display: flex; flex-direction: column; gap: 6px; max-height: 140px; overflow-y: auto; }
+.cofre-jugador-item {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
+  background: #f8fafc; border: 1px solid #e2e8f0; font-size: 0.85rem; font-weight: 700; color: #334155;
+}
+.cofre-jugador-item .abierto-ok { color: var(--color-success); }
+.cofre-jugador-item .abierto-pendiente { color: #94a3b8; }
+.cofre-actions { margin-top: 18px; }
+.cofre-ayuda { display: block; margin-top: 8px; font-size: 0.82rem; color: #64748b; }
+.cofre-habilidad-otorgada { margin-top: 16px; padding: 12px; border-radius: 14px; background: #fef7e8; border: 1px dashed #f59e0b; color: #92400e; font-weight: 800; font-size: 0.95rem; display: none; }
+.cofre-habilidad-otorgada.visible { display: block; animation: avisoEntrar 0.4s ease; }
+
+@media (max-width: 980px) {
+  .habilidades-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .habilidades-grid { grid-template-columns: 1fr; }
+  .cofre-card { padding: 20px 16px; }
+}
+
+/* Ruleta de habilidad en la pantalla de Cofre de Habilidad */
+.cofre-ruleta-slot {
+  display: none;
+  height: 64px;
+  width: 100%;
+  max-width: 320px;
+  margin: 10px auto 16px auto;
+  overflow: hidden;
+  position: relative;
+  background: #0f172a;
+  border-radius: 16px;
+  border: 3px solid #f59e0b;
+  box-shadow: 0 10px 25px rgba(245, 158, 11, 0.35), inset 0 0 15px rgba(0,0,0,0.5);
+}
+.cofre-ruleta-slot.visible {
+  display: block;
+  animation: avisoEntrar 0.3s ease;
+}
+.cofre-ruleta-track {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.cofre-ruleta-item {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 1.25rem;
+  font-weight: 900;
+  color: #fff;
+}
+.cofre-ruleta-slot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  border: 2px solid rgba(255,255,255,0.3);
+  pointer-events: none;
+}
+.cofre-ruleta-brillo {
+  animation: brilloRuletaCofre 0.6s ease infinite alternate;
+}
+@keyframes brilloRuletaCofre {
+  0% { filter: brightness(1); transform: scale(1); box-shadow: 0 10px 25px rgba(245, 158, 11, 0.35); }
+  100% { filter: brightness(1.35) drop-shadow(0 0 12px rgba(245, 158, 11, 0.9)); transform: scale(1.02); box-shadow: 0 15px 35px rgba(245, 158, 11, 0.7); }
+}
+.aviso-trampa { display: none; }
+
 .countdown-display {
   font-size: 8rem; font-weight: 900; color: var(--color-secondary);
   text-align: center; margin-bottom: 1rem;
@@ -721,10 +828,11 @@ button {
 .game-ui {
   position: absolute; inset: 0; pointer-events: none; padding: 1rem;
   display: flex; flex-direction: column; justify-content: space-between;
+  z-index: 10;
 }
 
 .panel-control-juego {
-  position: absolute; top: 1rem; left: 1rem;
+  position: absolute; top: 1.2rem; left: 1rem;
   display: flex; gap: 0.75rem; z-index: 5;
 }
 
@@ -738,25 +846,205 @@ button {
 .btn-juego--abandonar { color: #fff; background: var(--color-danger); }
 .btn-juego--pausar { color: #fff; background: var(--color-primary); }
 
-.hud {
-  background: rgba(255,255,255,0.95); padding: 1rem 1.5rem; border-radius: var(--radius);
-  box-shadow: var(--shadow); display: flex; gap: 2rem; align-items: center;
-  pointer-events: auto; max-width: 500px; margin: 0 auto;
+/* Botón de sonido alineado con la altura del HUD (parte superior derecha) */
+.control-volumen { top: 1.2rem; right: 1rem; }
+.control-volumen button { width: 44px; height: 44px; font-size: 1.25rem; }
+
+.minimapa-container {
+  position: absolute; bottom: 1rem; right: 1rem;
+  background: rgba(0,0,0,0.55); border: 2px solid rgba(255,255,255,0.45);
+  border-radius: var(--radius); padding: 0.5rem; pointer-events: auto;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
 }
 
-.hud-item { display: flex; flex-direction: column; gap: 0.25rem; }
-.hud-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: var(--color-text-muted); font-weight: 600; }
-.hud-valor { font-size: 1.25rem; font-weight: 800; color: var(--color-primary); }
+/* HUD - 4 columnas alineadas en una fila con separadores sutiles */
+.hud {
+  background: rgba(255,255,255,0.97);
+  padding: 0.6rem 1.25rem;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex; align-items: center; gap: 0.25rem;
+  pointer-events: auto; max-width: 920px; margin: 0 auto; border: 1px solid rgba(0,0,0,0.06);
+}
+.hud-col { display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; padding: 0 0.5rem; }
+.hud-sep {
+  width: 1px; height: 32px; background: #cbd5e1; margin: 0 0.35rem; align-self: center; flex-shrink: 0;
+}
+.hud-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--color-text-muted); font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.hud-valor { font-size: 1.1rem; font-weight: 800; color: var(--color-primary); line-height: 1.2; white-space: nowrap; }
+
+/* Bloque de habilidad del HUD y estados visuales */
+.hud-habilidad-slot-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  transition: all 0.25s ease;
+}
+.hud-habilidad-slot-wrap.hud-habilidad-gastada {
+  opacity: 0.5 !important;
+  filter: grayscale(60%) !important;
+}
+
+.hud-habilidad-slot {
+  position: relative;
+  height: 28px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  min-width: 110px;
+}
+.ruleta-track {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  transition: transform 0s;
+}
+.ruleta-item {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+.hud-valor.habilidad-apagada {
+  color: #94a3b8 !important;
+  font-weight: 700;
+}
+.ruleta-brillo {
+  animation: brilloRuleta 0.6s ease infinite alternate;
+}
+@keyframes brilloRuleta {
+  0% { filter: brightness(1); transform: scale(1); }
+  100% { filter: brightness(1.25) drop-shadow(0 0 6px rgba(245, 158, 11, 0.8)); transform: scale(1.02); }
+}
+
+/* Indicador visual flotante sobre el canvas para la ruleta */
+.ruleta-flotante {
+  position: absolute;
+  top: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(12px);
+  border: 2px solid rgba(245, 158, 11, 0.6);
+  border-radius: 18px;
+  padding: 14px 24px;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+  pointer-events: none;
+  animation: avisoEntrar 0.3s ease;
+}
+.ruleta-flotante.visible { display: flex; }
+.ruleta-flotante-titulo { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 1.2px; color: #f59e0b; }
+.ruleta-flotante-slot {
+  height: 38px;
+  width: 180px;
+  overflow: hidden;
+  position: relative;
+  background: rgba(255,255,255,0.08);
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.2);
+}
+.ruleta-flotante-track {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.ruleta-flotante-item {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #fff;
+}
 
 .hud-valor.posicion-lider {
   color: #f1c40f;
   text-shadow: 0 0 10px rgba(241, 196, 15, 0.7), 0 0 4px rgba(241, 196, 15, 0.4);
 }
 
-.minimapa-container {
-  position: absolute; bottom: 1rem; right: 1rem;
-  background: rgba(0,0,0,0.6); border: 2px solid rgba(255,255,255,0.5);
-  border-radius: var(--radius); padding: 0.5rem; pointer-events: auto;
+.btn-habilidad {
+  margin-top: 0.15rem; padding: 0.3rem 0.75rem; font-size: 0.75rem; font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.4px; border-radius: 6px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--color-text-muted); cursor: pointer; transition: var(--transition);
+  white-space: nowrap; align-self: flex-start;
+  pointer-events: auto !important;
+  position: relative;
+  z-index: 20;
+}
+.btn-habilidad:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); background: #fef7e8; }
+.btn-habilidad:disabled { opacity: 0.6; cursor: not-allowed; filter: grayscale(0.6); }
+.btn-habilidad.gastada {
+  background: #e2e8f0 !important;
+  color: #94a3b8 !important;
+  border-color: #cbd5e1 !important;
+  cursor: not-allowed !important;
+  opacity: 0.5 !important;
+  filter: grayscale(0.6) !important;
+}
+.btn-habilidad.activa { background: #22c55e !important; color: #ffffff !important; border-color: #16a34a !important; box-shadow: 0 0 14px rgba(34, 197, 94, 0.8) !important; opacity: 1 !important; filter: none !important; }
+.btn-habilidad.listo {
+  background: #22c55e !important;
+  color: #ffffff !important;
+  border-color: #16a34a !important;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.8) !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+.btn-habilidad.enfriamiento { background: #e2e8f0; color: #64748b; border-color: #cbd5e1; cursor: not-allowed; }
+
+/* Barra píldora compacta de efecto/trampa activo (debajo del HUD sin tocarlo) */
+.alerta-efecto {
+  position: absolute; top: 104px; left: 50%; transform: translateX(-50%);
+  z-index: 45; display: none; align-items: center; gap: 8px;
+  padding: 6px 16px; border-radius: 999px; font-size: 0.85rem; font-weight: 800;
+  color: #fff; white-space: nowrap; letter-spacing: 0.2px;
+  background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.35); border: 1.5px solid rgba(255,255,255,0.25);
+  pointer-events: none; text-align: center; max-width: 90vw;
+  animation: avisoEntrar 0.25s ease;
+}
+.alerta-efecto.visible { display: flex; }
+
+/* Notificaciones de eventos (abajo a la izquierda, reducidas y compactas) */
+.notificaciones {
+  position: fixed; bottom: 16px; left: 16px; z-index: 50;
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  max-width: 280px;
+}
+.notificacion {
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+  border-radius: 8px; background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(6px); color: #fff; font-size: 0.76rem; font-weight: 700;
+  border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+  max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  animation: notiEntrar 0.25s ease;
+}
+.notificacion.salida { animation: notiSalir 0.3s ease forwards; }
+@keyframes notiEntrar {
+  0% { opacity: 0; transform: translateX(-16px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes notiSalir {
+  0% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(-16px); }
 }
 
 .trampa-mensaje {
@@ -784,7 +1072,7 @@ button {
 
 .aviso-trampa {
   position: fixed;
-  top: 96px; left: 50%; transform: translateX(-50%);
+  top: 104px; left: 50%; transform: translateX(-50%);
   z-index: 60;
   display: none; flex-direction: column; align-items: center; gap: 10px;
   padding: 16px 26px 18px; border-radius: 18px;
