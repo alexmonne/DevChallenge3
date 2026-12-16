@@ -1395,18 +1395,19 @@ kbd {
 .habilidad-item p { font-size: 0.92rem; color: #64748b; line-height: 1.5; margin: 0; }
 .rules-icon-habilidades { background: #f0f9ff; border-color: #bae6fd; }
 
-/* Pantalla del Cofre de Habilidad - Visual Upgrades */
-#view-cofre-habilidad.active { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; box-sizing: border-box; }
+/* Pantalla del Cofre de Habilidad - Visual Upgrades & Zero-Scroll Compact Layout */
+#view-cofre-habilidad.active { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 12px; box-sizing: border-box; }
 .cofre-wrap { width: 100%; display: flex; justify-content: center; }
 .cofre-card {
-  max-width: 560px; width: 100%; background: var(--color-surface); border: 1px solid #e2e8f0;
-  border-radius: 24px; padding: 32px 28px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
+  max-width: 520px; width: 100%; background: var(--color-surface); border: 1px solid #e2e8f0;
+  border-radius: 22px; padding: 18px 26px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
   text-align: center;
+  position: relative;
 }
-.cofre-header { margin-bottom: 18px; }
-.cofre-badge { display: inline-block; padding: 6px 14px; border-radius: 999px; background: #fff7ed; border: 1px solid #fed7aa; color: #c2410c; font-size: 0.76rem; font-weight: 800; letter-spacing: 1.4px; margin-bottom: 10px; }
-.cofre-title { margin: 0 0 6px; font-size: 2rem; line-height: 1.1; color: var(--color-primary); }
-.cofre-sub { margin: 0; color: #64748b; font-size: 0.98rem; }
+.cofre-header { margin-bottom: 10px; }
+.cofre-badge { display: inline-block; padding: 5px 12px; border-radius: 999px; background: #fff7ed; border: 1px solid #fed7aa; color: #c2410c; font-size: 0.72rem; font-weight: 800; letter-spacing: 1.4px; margin-bottom: 6px; }
+.cofre-title { margin: 0 0 4px; font-size: 1.7rem; line-height: 1.1; color: var(--color-primary); }
+.cofre-sub { margin: 0; color: #64748b; font-size: 0.9rem; }
 
 /* Visual Centerpiece & Countdown Pill */
 .cofre-timer-row {
@@ -1414,16 +1415,16 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 14px 0 12px;
+  margin: 10px 0 8px;
   background: #fef2f2;
   border: 1px solid #fecaca;
   border-radius: 999px;
-  padding: 6px 18px;
+  padding: 5px 16px;
 }
-.cofre-label { font-size: 0.82rem; color: #dc2626; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
-.cofre-tiempo { font-size: 1.15rem; font-weight: 900; color: #dc2626; letter-spacing: -0.2px; }
+.cofre-label { font-size: 0.78rem; color: #dc2626; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+.cofre-tiempo { font-size: 1.05rem; font-weight: 900; color: #dc2626; letter-spacing: -0.2px; }
 
-.cofre-estado { margin: 10px 0 16px; font-size: 0.95rem; color: #475569; font-weight: 700; min-height: 1.4em; }
+.cofre-estado { margin: 6px 0 10px; font-size: 0.9rem; color: #475569; font-weight: 700; min-height: 1.3em; }
 
 /* Central chest/roulette area enhanced backdrop & floating pulse animation */
 .cofre-card {
@@ -1432,24 +1433,26 @@ kbd {
 #cofre-ruleta-slot {
   background: radial-gradient(circle, #fef3c7 0%, #fffbeb 70%);
   border: 1.5px solid #fde68a;
-  border-radius: 20px;
-  padding: 12px;
-  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.15);
+  border-radius: 18px;
+  padding: 8px;
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.15);
   animation: cofrePulseFloat 3s ease-in-out infinite;
+  max-width: 300px;
+  margin: 8px auto 12px auto;
 }
 @keyframes cofrePulseFloat {
-  0%, 100% { transform: translateY(0); box-shadow: 0 8px 24px rgba(245, 158, 11, 0.15); }
-  50% { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(245, 158, 11, 0.25); }
+  0%, 100% { transform: translateY(0); box-shadow: 0 6px 20px rgba(245, 158, 11, 0.15); }
+  50% { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(245, 158, 11, 0.25); }
 }
 
-/* Sleek Custom Scrollbar & Player Row States */
-.cofre-jugadores { margin-top: 22px; text-align: left; }
-.cofre-jugadores-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; margin-bottom: 8px; font-weight: 800; }
+/* Sleek Custom Scrollbar & Player Row States in compact 2-column grid */
+.cofre-jugadores { margin-top: 14px; text-align: left; }
+.cofre-jugadores-title { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; margin-bottom: 6px; font-weight: 800; }
 .cofre-lista {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 140px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  max-height: 110px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
@@ -1468,8 +1471,8 @@ kbd {
 .cofre-jugador-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 7px 12px;
   border-radius: 10px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
@@ -1482,13 +1485,39 @@ kbd {
   background: #f0fdf4;
   border-color: #bbf7d0;
 }
-.cofre-jugador-item .abierto-ok { color: #15803d; font-weight: 800; }
-.cofre-jugador-item .abierto-pendiente { color: #94a3b8; font-weight: 600; }
+.cofre-jugador-item .abierto-ok { color: #15803d; font-weight: 800; font-size: 0.8rem; }
+.cofre-jugador-item .abierto-pendiente { color: #94a3b8; font-weight: 600; font-size: 0.8rem; }
 
-.cofre-actions { margin-top: 20px; }
-.cofre-ayuda { display: block; margin-top: 8px; font-size: 0.82rem; color: #64748b; }
-.cofre-habilidad-otorgada { margin-top: 16px; padding: 12px; border-radius: 14px; background: #fef7e8; border: 1px dashed #f59e0b; color: #92400e; font-weight: 800; font-size: 0.95rem; display: none; }
+.cofre-actions { margin-top: 14px; }
+.cofre-ayuda { display: block; margin-top: 6px; font-size: 0.78rem; color: #64748b; }
+
+/* High-Contrast Dark Text & Reduced Padding/Margin on Revealed Ability Banner */
+.cofre-habilidad-otorgada {
+  margin-top: 10px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #fef3c7 !important;
+  border: 1px solid #fde68a !important;
+  color: #78350f !important;
+  font-weight: 800;
+  font-size: 0.9rem;
+  display: none;
+}
+.cofre-habilidad-otorgada * {
+  color: #78350f !important;
+}
 .cofre-habilidad-otorgada.visible { display: block; animation: avisoEntrar 0.4s ease; }
+
+.cofre-ruleta-item {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #78350f !important;
+}
 
 /* Balanced Button Hierarchy */
 #btn-abrir-cofre {
@@ -1754,13 +1783,21 @@ kbd {
 .control-reglas button { width: 44px; height: 44px; font-size: 1.25rem; }
 
 .minimapa-container {
-  position: fixed; bottom: 16px; right: 16px;
-  background: rgba(0,0,0,0.55); border: 2px solid rgba(255,255,255,0.45);
-  border-radius: var(--radius); padding: 0.5rem; pointer-events: auto;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  background: #0f172a;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 14px;
+  padding: 6px;
+  pointer-events: auto;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.35);
 }
 .minimapa-container canvas {
-  display: block; width: 230px; height: 230px;
+  display: block;
+  width: 230px;
+  height: 230px;
+  border-radius: 8px;
 }
 
 /* HUD - 4 columnas alineadas en una fila con separadores sutiles */
@@ -1930,18 +1967,33 @@ kbd {
 }
 .btn-habilidad.enfriamiento { background: #e2e8f0; color: #64748b; border-color: #cbd5e1; cursor: not-allowed; }
 
-/* Barra píldora compacta de efecto/trampa activo (debajo del HUD sin tocarlo) */
+/* Compact In-Game "¡NUEVA HABILIDAD!" Notification */
 .alerta-efecto {
-  position: absolute; top: 104px; left: 50%; transform: translateX(-50%);
-  z-index: 45; display: none; align-items: center; gap: 8px;
-  padding: 6px 16px; border-radius: 999px; font-size: 0.85rem; font-weight: 800;
-  color: #fff; white-space: nowrap; letter-spacing: 0.2px;
-  background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.35); border: 1.5px solid rgba(255,255,255,0.25);
-  pointer-events: none; text-align: center; max-width: 90vw;
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+  letter-spacing: 0.2px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  border: 1.5px solid rgba(255,255,255,0.25);
+  pointer-events: none;
+  text-align: center;
+  max-width: 90vw;
   animation: avisoCentradoEntrar 0.25s ease;
 }
-.alerta-efecto.visible { display: flex; }
+.alerta-efecto.visible { display: inline-flex; }
 
 /* Notificaciones de eventos (abajo a la izquierda, reducidas y compactas) */
 .notificaciones {

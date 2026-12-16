@@ -543,13 +543,26 @@ function recogerCofre(sala, jugadorId, cofre, codigo) {
 // IA de bots
 // ---------------------------------------------------------------------------
 function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
-  let objetivo = null;
-  let mejorDistancia = Infinity;
+  const ahora = Date.now();
   const lista = tipoObjeto === 'contrato'
     ? sala.partida.mapa.contratos.filter(c => !c.recogido)
     : tipoObjeto === 'cofre'
       ? [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa].filter(c => c.activa && !c.recogido)
       : [];
+
+  // Lock target item for at least 800ms - 1000ms if already targeted and valid
+  if (j._botTargetId && j._botTargetLockUntil && ahora < j._botTargetLockUntil) {
+    const currentTarget = lista.find(item => (item.id || item.x + '_' + item.y) === j._botTargetId);
+    if (currentTarget) {
+      const d = Math.hypot(j.x - currentTarget.x, j.y - currentTarget.y);
+      if (d <= confDif.radioObjeto * 1.5) {
+        return { objetivo: currentTarget, mejorDistancia: d };
+      }
+    }
+  }
+
+  let objetivo = null;
+  let mejorDistancia = Infinity;
   for (const obj of lista) {
     const d = Math.hypot(j.x - obj.x, j.y - obj.y);
     if (d <= confDif.radioObjeto && d < mejorDistancia) {
@@ -557,6 +570,15 @@ function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
       objetivo = obj;
     }
   }
+
+  if (objetivo) {
+    j._botTargetId = objetivo.id || (objetivo.x + '_' + objetivo.y);
+    j._botTargetLockUntil = ahora + 900;
+  } else {
+    j._botTargetId = null;
+    j._botTargetLockUntil = 0;
+  }
+
   return { objetivo, mejorDistancia };
 }
 

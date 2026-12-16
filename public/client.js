@@ -1540,10 +1540,35 @@ function resizeCanvas() {
 socket.on('estadoJuego', ({ jugadores, contratos, cofres, cofresSorpresa }) => {
   registrarAvanceContratos(jugadores);
   const miId = socket.id;
-  estadoJuegoActual = {};
+  const ahora = Date.now();
   (jugadores || []).forEach(j => {
-    estadoJuegoActual[j.id] = j;
+    let viejo = estadoJuegoActual[j.id];
+    if (viejo) {
+      // Lerp smoothing for remote/bot coordinates
+      if (j.id !== miId) {
+        const dist = Math.hypot(j.x - viejo.displayX, j.y - viejo.displayY);
+        if (dist > 150) {
+          viejo.displayX = j.x;
+          viejo.displayY = j.y;
+        } else {
+          viejo.targetX = j.x;
+          viejo.targetY = j.y;
+        }
+      } else {
+        viejo.displayX = j.x;
+        viejo.displayY = j.y;
+      }
+      Object.assign(viejo, j, { displayX: viejo.displayX ?? j.x, displayY: viejo.displayY ?? j.y });
+    } else {
+      estadoJuegoActual[j.id] = { ...j, displayX: j.x, displayY: j.y, targetX: j.x, targetY: j.y };
+    }
   });
+  // Clean up disconnected players
+  const idsActuales = new Set((jugadores || []).map(j => j.id));
+  Object.keys(estadoJuegoActual).forEach(id => {
+    if (!idsActuales.has(id)) delete estadoJuegoActual[id];
+  });
+
   if (mapaActual) {
     (mapaActual.contratos || []).forEach(c => {
       const actual = (contratos || []).find(cc => cc.id === c.id);
@@ -1583,55 +1608,151 @@ function bucleJuego() {
     fantasmaActivaAnterior = activaFantasma;
   }
 
+  ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#f3ede2';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // 1. Clean, Unified Ground Color & Out-of-bounds Exterior Tint
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.08)';
+  ctx.fillRect(-4000, -4000, 10400, 10400);
+  ctx.fillStyle = '#f3ede2';
+  ctx.fillRect(0, 0, 2400, 2400);
+
+  // Perimeter border around playable arena (0, 0, 2400, 2400)
+  ctx.save();
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 0, 2400, 2400);
+  ctx.restore();
+
   ctx.save();
   ctx.translate(-camara.x, -camara.y);
 
-  ctx.fillStyle = '#7f8c8d';
   if (mapaActual) {
+    // 2.5D Buildings & Obstacles
     (mapaActual.paredes || []).forEach(p => {
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 6;
+      ctx.fillStyle = '#2b4c7e';
       ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.strokeStyle = '#2c3e50';
-      ctx.lineWidth = 3;
+      ctx.restore();
+
+      ctx.strokeStyle = '#162844';
+      ctx.lineWidth = 2.5;
       ctx.strokeRect(p.x, p.y, p.w, p.h);
+
+      // Subtle inner roof/bevel border & architectural roof details
+      ctx.strokeStyle = '#3b629c';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+
+      if (p.w > 40 && p.h > 40) {
+        ctx.strokeStyle = 'rgba(22, 40, 68, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(p.x + 8, p.y + 8, p.w - 16, p.h - 16);
+      }
     });
 
-    // Contratos (📄)
-    ctx.fillStyle = '#f1c40f';
+    // Collectible Item Glows & Ground Shadows (Contratos 📄)
     (mapaActual.contratos || []).forEach(c => {
       if (!c.recogido) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y + 6, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const grad = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, 22);
+        grad.addColorStop(0, 'rgba(245, 158, 11, 0.26)');
+        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.shadowColor = '#d97706';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
         ctx.font = '24px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('📄', c.x, c.y);
+        ctx.restore();
       }
     });
 
     // Trampas
     (mapaActual.trampas || []).forEach(t => {
       if (t.activa) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+        ctx.beginPath();
+        ctx.ellipse(t.x, t.y + 6, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.font = '24px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(t.emoji, t.x, t.y);
+        ctx.restore();
       }
     });
 
-    // Cofres normales (📦)
+    // Cofres normales (📦) con ground shadow y aura violeta
     (mapaActual.cofres || []).forEach(k => {
       if (k.activa && !k.recogido) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+        ctx.beginPath();
+        ctx.ellipse(k.x, k.y + 6, 14, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const grad = ctx.createRadialGradient(k.x, k.y, 2, k.x, k.y, 24);
+        grad.addColorStop(0, 'rgba(139, 92, 246, 0.24)');
+        grad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(k.x, k.y, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(124, 58, 237, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.shadowColor = '#7c3aed';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(k.x, k.y, 15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
         ctx.font = '22px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('📦', k.x, k.y);
+        ctx.restore();
       }
     });
 
-    // Cofres Sorpresa dorados (🏆 / 💎) con aura dorada animada
+    // Cofres Sorpresa dorados (🏆) con aura dorada animada
     const pulso = 1 + 0.18 * Math.sin(Date.now() / 180);
     const radioAura = 30 * pulso;
     (mapaActual.cofresSorpresa || []).forEach(k => {
       if (k.activa && !k.recogido) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.15)';
+        ctx.beginPath();
+        ctx.ellipse(k.x, k.y + 6, 16, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         const grad = ctx.createRadialGradient(k.x, k.y, 4, k.x, k.y, radioAura);
         grad.addColorStop(0, 'rgba(255,215,0,0.9)');
         grad.addColorStop(1, 'rgba(255,215,0,0)');
@@ -1650,32 +1771,78 @@ function bucleJuego() {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('🏆', k.x, k.y + 1);
+        ctx.restore();
       }
     });
 
     Object.values(estadoJuegoActual || {}).forEach(j => {
+        ctx.save();
+        // Smooth interpolation (lerp) toward server coordinates
+        if (j.id === miId) {
+          j.displayX = j.x;
+          j.displayY = j.y;
+        } else {
+          if (j.displayX === undefined) j.displayX = j.x;
+          if (j.displayY === undefined) j.displayY = j.y;
+          if (j.targetX !== undefined && j.targetY !== undefined) {
+            j.displayX += (j.targetX - j.displayX) * 0.25;
+            j.displayY += (j.targetY - j.displayY) * 0.25;
+          } else {
+            j.displayX = j.x;
+            j.displayY = j.y;
+          }
+        }
+
+        const renderX = j.displayX;
+        const renderY = j.displayY;
+
+        // Ground shadow under each player token
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+        ctx.beginPath();
+        ctx.ellipse(renderX, renderY + 8, 12, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = j.color;
         ctx.beginPath();
-        ctx.arc(j.x, j.y, 14, 0, Math.PI * 2);
+        ctx.arc(renderX, renderY, 14, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 3;
         ctx.stroke();
+
         // Aro circular cuando el jugador tiene un efecto de trampa activo
         if (j.id === miId && efectoActivo && Date.now() < efectoActivo.fin) {
           ctx.strokeStyle = efectoActivo.color;
           ctx.lineWidth = 5;
           ctx.beginPath();
-          ctx.arc(j.x, j.y, 22, 0, Math.PI * 2);
+          ctx.arc(renderX, renderY, 22, 0, Math.PI * 2);
           ctx.stroke();
           ctx.lineWidth = 3;
         }
-        // Nombre superior: nombre real del humano / rol del bot (sin nombre de personaje predefinido)
+
+        // Readable Name Pill
         const etiqueta = j.bot ? (j.rol || j.nombre) : j.nombre;
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 14px Arial';
+        ctx.font = 'bold 12px Arial';
         ctx.textAlign = 'center';
-        ctx.fillText(etiqueta, j.x, j.y - 22);
+        const textWidth = ctx.measureText(etiqueta).width;
+        const pillWidth = textWidth + 16;
+        const pillHeight = 20;
+        const pillX = renderX - pillWidth / 2;
+        const pillY = renderY - 36;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(pillX, pillY, pillWidth, pillHeight, 6);
+        } else {
+          ctx.rect(pillX, pillY, pillWidth, pillHeight);
+        }
+        ctx.fill();
+
+        ctx.fillStyle = '#fff';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(etiqueta, renderX, pillY + pillHeight / 2);
+        ctx.restore();
       });
 
     // Dron Topográfico: puntero compacto orbitando al jugador hacia el Cofre Sorpresa Dorado más cercano
@@ -1782,22 +1949,22 @@ function bucleJuego() {
   const escalaX = minimapa.width / MAP_SIZE_CLIENTE;
   const escalaY = minimapa.height / MAP_SIZE_CLIENTE;
   mCtx.clearRect(0, 0, minimapa.width, minimapa.height);
-  mCtx.fillStyle = 'rgba(255,255,255,0.2)';
+  mCtx.fillStyle = '#0f172a';
   mCtx.fillRect(0, 0, minimapa.width, minimapa.height);
   if (mapaActual) {
     (mapaActual.paredes || []).forEach(p => {
-      mCtx.fillStyle = '#7f8c8d';
+      mCtx.fillStyle = '#64748b';
       mCtx.fillRect(p.x * escalaX, p.y * escalaY, p.w * escalaX, p.h * escalaY);
     });
     (mapaActual.contratos || []).forEach(c => {
       if (!c.recogido) {
-        mCtx.fillStyle = '#f1c40f';
+        mCtx.fillStyle = '#fbbf24';
         mCtx.fillRect(c.x * escalaX - 1, c.y * escalaY - 1, 2, 2);
       }
     });
     (mapaActual.cofres || []).forEach(k => {
       if (k.activa && !k.recogido) {
-        mCtx.fillStyle = '#b45309';
+        mCtx.fillStyle = '#3b82f6';
         mCtx.fillRect(k.x * escalaX - 1.5, k.y * escalaY - 1.5, 3, 3);
       }
     });
@@ -1808,7 +1975,7 @@ function bucleJuego() {
       }
     });
     Object.values(estadoJuegoActual || {}).forEach(j => {
-      mCtx.fillStyle = j.id === miId ? '#fff' : j.color;
+      mCtx.fillStyle = j.id === miId ? '#ffffff' : j.color;
       mCtx.fillRect(j.x * escalaX - 2, j.y * escalaY - 2, 4, 4);
     });
   }
