@@ -1205,21 +1205,30 @@ socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
   }
 });
 
+function actualizarNumeroCuentaAtras(display, texto) {
+  if (!display) return;
+  display.textContent = texto;
+  display.classList.toggle('es-numero', /^[1-5]$/.test(String(texto)));
+  display.classList.remove('popCuentaAtras');
+  void display.offsetWidth;
+  display.classList.add('popCuentaAtras');
+}
+
 // VISTA 5: CUENTA ATRÁS
 socket.on('iniciarCuentaAtras', () => {
   mostrarView('countdown');
   let n = 5;
   const display = document.getElementById('countdown-num');
   const msg = document.getElementById('countdown-msg');
-  display.textContent = n;
+  actualizarNumeroCuentaAtras(display, n);
   msg.textContent = '¡Prepárate!';
   const intervalo = setInterval(() => {
     n--;
     if (n > 0) {
-      display.textContent = n;
+      actualizarNumeroCuentaAtras(display, n);
       msg.textContent = '¡Prepárate!';
     } else {
-      display.textContent = '¡A LA OBRA!';
+      actualizarNumeroCuentaAtras(display, '¡A LA OBRA!');
       msg.textContent = '';
       clearInterval(intervalo);
     }
