@@ -76,6 +76,13 @@ const COFRES_NORMALES_TOTAL = 36;   // sustituyen a las trampas visibles (puntos
 const COFRES_SORPRESA_TOTAL = 3;    // dorados, sabotaje garantizado a rivales
 const COFRE_RESPAWN_MS = 15000;     // cofres normales: reaparecen a los 15s
 const COFRE_SORPRESA_RESPAWN_MS = 20000; // cofres sorpresa dorados: reaparecen a los 20s en nueva posición libre
+const RADIO_MIN_OBJETOS = 70;
+const RADIO_MIN_OBJETOS_RESPAWN = 65;
+const RADIO_MIN_JUGADOR_OBJETOS = 220;
+const RADIO_MIN_JUGADOR_JUGADORES = 180;
+const RADIO_MIN_JUGADOR_SORPRESA = 450;
+const RADIO_MIN_MURO = 24;
+const DISTANCIA_MIN_SORPRESA_SORPRESA = Math.max(900, Math.hypot(MAP_SIZE, MAP_SIZE) * 0.45);
 
 const TRAMPA_TIEMPO = { inspeccion: 5000, cemento: 4000, multa: 4000, luz: 5000 };
 const TIPOS_TRAMPA = ['inspeccion', 'cemento', 'multa', 'luz'];
@@ -160,12 +167,183 @@ function puntoLibreJugador(x, y, mapa) {
   return !(mapa.paredes || []).some(pared => colisionRect(rect, pared));
 }
 
-function liberarDeEdificio(jugador, mapa) {
+function esPosicionLibreDeEntidades(x, y, radioMinimo, listasEntidades) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const margenBorde = Math.min(radioMinimo, 24);
+  if (x < margenBorde || x > MAP_SIZE - margenBorde) return false;
+  if (y < margenBorde || y > MAP_SIZE - margenBorde) return false;
+  const listas = Array.isArray(listasEntidades) ? listasEntidades : [];
+  const entidades = listas.every(l => Array.isArray(l)) ? listas.flat() : listas;
+  for (const ent of entidades) {
+    if (!ent) continue;
+    if (ent.recogido === true || ent.activa === false || ent.vivo === false) continue;
+    if (Number.isFinite(ent.w) && Number.isFinite(ent.h)) {
+      const cercaX = Math.max(ent.x, Math.min(x, ent.x + ent.w));
+      const cercaY = Math.max(ent.y, Math.min(y, ent.y + ent.h));
+      if (Math.hypot(x - cercaX, y - cercaY) < radioMinimo) return false;
+    } else if (Number.isFinite(ent.x) && Number.isFinite(ent.y)) {
+      if (Math.hypot(x - ent.x, y - ent.y) < radioMinimo) return false;
+    }
+  }
+  return true;
+}
+
+function objetosActivosMapa(mapa) {
+  return [
+    ...((mapa && mapa.contratos) || []),
+    ...((mapa && mapa.cofres) || []),
+    ...((mapa && mapa.cofresSorpresa) || [])
+  ];
+}
+
+function buscarPosicionLibreParaEntidad(mapa, radioJugadores, radioObjetos, jugadores = [], intentos = 300) {
+  const margin = 80;
+  const paredes = (mapa && mapa.paredes) || [];
+  const objetos = objetosActivosMapa(mapa);
+  const comprobar = (x, y) => {
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_MURO, [paredes])) return false;
+    if (!esPosicionLibreDeEntidades(x, y, radioObjetos, [objetos])) return false;
+    if (radioJugadores > 0 && !esPosicionLibreDeEntidades(x, y, radioJugadores, [jugadores || []])) return false;
+    return true;
+  };
+  for (let intento = 0; intento < intentos; intento++) {
+    const x = margin + Math.random() * (MAP_SIZE - margin * 2);
+    const y = margin + Math.random() * (MAP_SIZE - margin * 2);
+    if (comprobar(x, y)) return { x, y };
+  }
+  const paso = Math.max(40, Math.floor(radioObjetos));
+  for (let y = margin; y <= MAP_SIZE - margin; y += paso) {
+    for (let x = margin; x <= MAP_SIZE - margin; x += paso) {
+      if (comprobar(x, y)) return { x, y };
+    }
+  }
+  return null;
+}
+
+function elegirPosicionCofreSorpresa(mapa, jugadores = []) {
+  const paredes = (mapa && mapa.paredes) || [];
+  const otrosSorpresa = ((mapa && mapa.cofresSorpresa) || []).filter(c => c.activa && !c.recogido);
+  const objetos = objetosActivosMapa(mapa).filter(o => !(o && o.sorpresa === true));
+  const jugadoresVivos = (jugadores || []).filter(j => j && Number.isFinite(j.x) && Number.isFinite(j.y));
+  const margin = 80;
+  let mejorCumpleSorpresa = null;
+  let mejorCumpleJugadores = null;
+  let mejorGeneral = null;
+  for (let intento = 0; intento < 40; intento++) {
+    const x = margin + Math.random() * (MAP_SIZE - margin * 2);
+    const y = margin + Math.random() * (MAP_SIZE - margin * 2);
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_MURO, [paredes])) continue;
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_OBJETOS_RESPAWN, [objetos])) continue;
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_OBJETOS_RESPAWN, [otrosSorpresa])) continue;
+    let distSorpresa = Infinity;
+    for (const c of otrosSorpresa) {
+      const d = Math.hypot(x - c.x, y - c.y);
+      if (d < distSorpresa) distSorpresa = d;
+    }
+    let distJugadores = Infinity;
+    for (const j of jugadoresVivos) {
+      const d = Math.hypot(x - j.x, y - j.y);
+      if (d < distJugadores) distJugadores = d;
+    }
+    const cumpleSorpresa = otrosSorpresa.length === 0 || distSorpresa >= DISTANCIA_MIN_SORPRESA_SORPRESA;
+    const cumpleJugadores = jugadoresVivos.length === 0 || distJugadores >= RADIO_MIN_JUGADOR_SORPRESA;
+    const candidato = { x, y, distSorpresa, distJugadores };
+    if (cumpleSorpresa && cumpleJugadores) return { x, y };
+    if (cumpleSorpresa) {
+      if (!mejorCumpleSorpresa || distJugadores > mejorCumpleSorpresa.distJugadores) mejorCumpleSorpresa = candidato;
+    } else if (cumpleJugadores) {
+      if (!mejorCumpleJugadores || distSorpresa > mejorCumpleJugadores.distSorpresa) mejorCumpleJugadores = candidato;
+    } else if (!mejorGeneral || distSorpresa > mejorGeneral.distSorpresa ||
+      (distSorpresa === mejorGeneral.distSorpresa && distJugadores > mejorGeneral.distJugadores)) {
+      mejorGeneral = candidato;
+    }
+  }
+  if (mejorCumpleSorpresa) return { x: mejorCumpleSorpresa.x, y: mejorCumpleSorpresa.y };
+  if (mejorCumpleJugadores) return { x: mejorCumpleJugadores.x, y: mejorCumpleJugadores.y };
+  if (mejorGeneral) return { x: mejorGeneral.x, y: mejorGeneral.y };
+
+  let mejorFallback = null;
+  let mejorDistJugadoresFallback = -Infinity;
+  for (let intento = 0; intento < 200; intento++) {
+    const x = margin + Math.random() * (MAP_SIZE - margin * 2);
+    const y = margin + Math.random() * (MAP_SIZE - margin * 2);
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_MURO, [paredes])) continue;
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_OBJETOS_RESPAWN, [objetos])) continue;
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_OBJETOS_RESPAWN, [otrosSorpresa])) continue;
+    let distJugadores = Infinity;
+    for (const j of jugadoresVivos) {
+      const d = Math.hypot(x - j.x, y - j.y);
+      if (d < distJugadores) distJugadores = d;
+    }
+    if (distJugadores > mejorDistJugadoresFallback) {
+      mejorDistJugadoresFallback = distJugadores;
+      mejorFallback = { x, y };
+    }
+  }
+  return mejorFallback || buscarPosicionLibreParaEntidad(mapa, 0, RADIO_MIN_OBJETOS_RESPAWN, [], 400);
+}
+
+function esPosicionLibreSpawnJugador(x, y, mapa, spawnsExistentes) {
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_MURO, [(mapa && mapa.paredes) || []])) return false;
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_JUGADOR_OBJETOS, [objetosActivosMapa(mapa)])) return false;
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_JUGADOR_SORPRESA, [((mapa && mapa.cofresSorpresa) || [])])) return false;
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_JUGADOR_JUGADORES, [spawnsExistentes || []])) return false;
+  return true;
+}
+
+function generarSpawnsJugadores(mapa, numSpawns) {
+  const spawns = [];
+  const margin = 250;
+  const cols = Math.ceil(Math.sqrt(Math.max(1, numSpawns)));
+  const rows = Math.ceil(numSpawns / cols);
+  const stepX = (MAP_SIZE - margin * 2) / cols;
+  const stepY = (MAP_SIZE - margin * 2) / rows;
+  const candidatos = [];
+  for (let i = 0; i < numSpawns; i++) {
+    candidatos.push({
+      x: margin + (i % cols) * stepX + stepX / 2,
+      y: margin + Math.floor(i / cols) * stepY + stepY / 2
+    });
+  }
+  for (const cand of candidatos) {
+    if (spawns.length >= numSpawns) break;
+    if (esPosicionLibreSpawnJugador(cand.x, cand.y, mapa, spawns)) spawns.push(cand);
+  }
+  for (let intento = 0; spawns.length < numSpawns && intento < 3000; intento++) {
+    const x = 100 + Math.random() * (MAP_SIZE - 200);
+    const y = 100 + Math.random() * (MAP_SIZE - 200);
+    if (esPosicionLibreSpawnJugador(x, y, mapa, spawns)) spawns.push({ x, y });
+  }
+  for (let y = 100; y <= MAP_SIZE - 100 && spawns.length < numSpawns; y += 80) {
+    for (let x = 100; x <= MAP_SIZE - 100 && spawns.length < numSpawns; x += 80) {
+      if (esPosicionLibreSpawnJugador(x, y, mapa, spawns)) spawns.push({ x, y });
+    }
+  }
+  for (let intento = 0; spawns.length < numSpawns && intento < 2000; intento++) {
+    const x = 60 + Math.random() * (MAP_SIZE - 120);
+    const y = 60 + Math.random() * (MAP_SIZE - 120);
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_MURO, [(mapa && mapa.paredes) || []])) continue;
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_OBJETOS_RESPAWN, [objetosActivosMapa(mapa)])) continue;
+    if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_JUGADOR_JUGADORES, [spawns])) continue;
+    spawns.push({ x, y });
+  }
+  return spawns;
+}
+
+function esPosicionLibreRespawnJugador(x, y, mapa, jugador, jugadores = []) {
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_MURO, [(mapa && mapa.paredes) || []])) return false;
+  const otros = (jugadores || []).filter(j => j && (!jugador || j.id !== jugador.id) && Number.isFinite(j.x) && Number.isFinite(j.y));
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_JUGADOR_JUGADORES, [otros])) return false;
+  if (!esPosicionLibreDeEntidades(x, y, RADIO_MIN_OBJETOS_RESPAWN, [objetosActivosMapa(mapa)])) return false;
+  return true;
+}
+
+function liberarDeEdificio(jugador, mapa, jugadores = []) {
   if (!jugador || !mapa) return;
   const inicioX = Number.isFinite(jugador.x) ? jugador.x : MAP_SIZE / 2;
   const inicioY = Number.isFinite(jugador.y) ? jugador.y : MAP_SIZE / 2;
 
-  if (puntoLibreJugador(inicioX, inicioY, mapa)) {
+  if (esPosicionLibreRespawnJugador(inicioX, inicioY, mapa, jugador, jugadores)) {
     jugador.isTrapped = false;
     jugador.trappedUntil = 0;
     return;
@@ -180,7 +358,7 @@ function liberarDeEdificio(jugador, mapa) {
       const angulo = (i / pasos) * Math.PI * 2 + desfase;
       const x = inicioX + Math.cos(angulo) * radio;
       const y = inicioY + Math.sin(angulo) * radio;
-      if (puntoLibreJugador(x, y, mapa)) {
+      if (esPosicionLibreRespawnJugador(x, y, mapa, jugador, jugadores)) {
         jugador.x = x;
         jugador.y = y;
         jugador.isTrapped = false;
@@ -194,7 +372,7 @@ function liberarDeEdificio(jugador, mapa) {
   let mejorSpawn = null;
   let mejorDistancia = Infinity;
   for (const spawn of spawns) {
-    if (!puntoLibreJugador(spawn.x, spawn.y, mapa)) continue;
+    if (!esPosicionLibreRespawnJugador(spawn.x, spawn.y, mapa, jugador, jugadores)) continue;
     const d = Math.hypot(spawn.x - inicioX, spawn.y - inicioY);
     if (d < mejorDistancia) {
       mejorDistancia = d;
@@ -209,41 +387,7 @@ function liberarDeEdificio(jugador, mapa) {
   jugador.trappedUntil = 0;
 }
 
-// Posición libre de paredes y de otros objetos
-function posicionLibre(mapa, excluir = []) {
-  const margin = 100;
-  for (let intentos = 0; intentos < 100; intentos++) {
-    const x = margin + Math.random() * (MAP_SIZE - margin * 2 - 30);
-    const y = margin + Math.random() * (MAP_SIZE - margin * 2 - 30);
-    const okPared = mapa.paredes.every(p => !rectaSolapada({ x, y, w: 30, h: 30 }, p));
-    const okResto = excluir.every(o => !rectaSolapada({ x, y, w: 30, h: 30 }, o));
-    if (okPared && okResto) return { x, y };
-  }
-  return null;
-}
-
-function mapaExcluir(mapa) {
-  return [
-    ...mapa.contratos.filter(c => !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 })),
-    ...mapa.cofres.filter(c => c.activa && !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 })),
-    ...mapa.cofresSorpresa.filter(c => c.activa && !c.recogido).map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 }))
-  ];
-}
-
 function generarMapa(numSpawns) {
-  const spawns = [];
-  const margin = 250;
-  const cols = Math.ceil(Math.sqrt(numSpawns));
-  const rows = Math.ceil(numSpawns / cols);
-  const stepX = (MAP_SIZE - margin * 2) / cols;
-  const stepY = (MAP_SIZE - margin * 2) / rows;
-  for (let i = 0; i < numSpawns; i++) {
-    spawns.push({
-      x: margin + (i % cols) * stepX + stepX / 2,
-      y: margin + Math.floor(i / cols) * stepY + stepY / 2
-    });
-  }
-
   const paredes = [];
   const numParedes = 45;
   for (let i = 0; i < numParedes && paredes.length < numParedes; i++) {
@@ -256,54 +400,47 @@ function generarMapa(numSpawns) {
         h: 50 + Math.random() * 120,
         tipo: Math.random() > 0.5 ? 'muro' : 'valla'
       };
-      const avoid = spawns.some(s => rectaSolapada(
-        { x: p.x - 35, y: p.y - 35, w: p.w + 70, h: p.h + 70 },
-        { x: s.x - 35, y: s.y - 35, w: 70, h: 70 }
-      ));
-      if (!paredes.some(p2 => rectaSolapada(p, p2)) && !avoid) {
+      if (!paredes.some(p2 => rectaSolapada(p, p2))) {
         paredes.push(p);
         break;
       }
     }
   }
 
-  const contratos = [];
-  for (let i = 0; i < CONTRATOS_TOTAL; i++) {
-    const pos = posicionLibre({ paredes, spawns }, contratos.map(c => ({ x: c.x - 12, y: c.y - 12, w: 24, h: 24 })));
-    const x = pos ? pos.x : margin + Math.random() * (MAP_SIZE - margin * 2);
-    const y = pos ? pos.y : margin + Math.random() * (MAP_SIZE - margin * 2);
-    contratos.push({ id: 'c' + i, x, y, recogido: false });
-  }
-
-  const emojisTrampa = { inspeccion: '👮‍♂️', cemento: '🥣', multa: '💸', luz: '🔌' };
+  const mapa = { paredes, spawns: [], contratos: [], cofres: [], cofresSorpresa: [], trampas: [] };
 
   function sortearTrampa() {
     return TIPOS_TRAMPA[Math.floor(Math.random() * TIPOS_TRAMPA.length)];
   }
 
-  // Cofres normales misteriosos (sustituyen a las trampas visibles): 60% trampa individual, 35% habilidad, 5% cheque en blanco
-  const cofres = [];
-  const excluirCofres = [];
-  for (let i = 0; i < COFRES_NORMALES_TOTAL; i++) {
-    const pos = posicionLibre({ paredes, spawns }, excluirCofres);
-    const x = pos ? pos.x : margin + Math.random() * (MAP_SIZE - margin * 2);
-    const y = pos ? pos.y : margin + Math.random() * (MAP_SIZE - margin * 2);
-    if (pos) excluirCofres.push({ x: x - 12, y: y - 12, w: 24, h: 24 });
-    cofres.push({ id: 'k' + i, x, y, activa: true, recogido: false, reaparicion: 0, tipo: 'normal', sorpresa: false, trampa: sortearTrampa() });
-  }
-
-  // 3 Cofres Sorpresa dorados: sabotaje 100% a todos los demás (abridor inmune)
-  const cofresSorpresa = [];
-  const excluirSorpresa = [...excluirCofres];
+  // 1) Cofres Sorpresa dorados: primero, bien separados entre sí y lejos de obstáculos
   for (let i = 0; i < COFRES_SORPRESA_TOTAL; i++) {
-    const pos = posicionLibre({ paredes, spawns }, excluirSorpresa);
-    const x = pos ? pos.x : margin + Math.random() * (MAP_SIZE - margin * 2);
-    const y = pos ? pos.y : margin + Math.random() * (MAP_SIZE - margin * 2);
-    if (pos) excluirSorpresa.push({ x: x - 12, y: y - 12, w: 24, h: 24 });
-    cofresSorpresa.push({ id: 's' + i, x, y, activa: true, recogido: false, reaparicion: 0, tipo: 'sorpresa', sorpresa: true, trampa: sortearTrampa() });
+    const pos = elegirPosicionCofreSorpresa(mapa, []);
+    const x = pos ? pos.x : 100 + Math.random() * (MAP_SIZE - 200);
+    const y = pos ? pos.y : 100 + Math.random() * (MAP_SIZE - 200);
+    mapa.cofresSorpresa.push({ id: 's' + i, x, y, activa: true, recogido: false, reaparicion: 0, tipo: 'sorpresa', sorpresa: true, trampa: sortearTrampa() });
   }
 
-  return { paredes, spawns, contratos, cofres, cofresSorpresa, trampas: [] };
+  // 2) Cofres normales: después de los dorados y a >=70px de cualquier objeto activo
+  for (let i = 0; i < COFRES_NORMALES_TOTAL; i++) {
+    const pos = buscarPosicionLibreParaEntidad(mapa, 0, RADIO_MIN_OBJETOS, [], 500);
+    const x = pos ? pos.x : 100 + Math.random() * (MAP_SIZE - 200);
+    const y = pos ? pos.y : 100 + Math.random() * (MAP_SIZE - 200);
+    mapa.cofres.push({ id: 'k' + i, x, y, activa: true, recogido: false, reaparicion: 0, tipo: 'normal', sorpresa: false, trampa: sortearTrampa() });
+  }
+
+  // 3) Contratos: después de todos los cofres y a >=70px de cualquier objeto activo
+  for (let i = 0; i < CONTRATOS_TOTAL; i++) {
+    const pos = buscarPosicionLibreParaEntidad(mapa, 0, RADIO_MIN_OBJETOS, [], 500);
+    const x = pos ? pos.x : 100 + Math.random() * (MAP_SIZE - 200);
+    const y = pos ? pos.y : 100 + Math.random() * (MAP_SIZE - 200);
+    mapa.contratos.push({ id: 'c' + i, x, y, recogido: false });
+  }
+
+  // 4) Spawns de jugadores y bots: al final, a >=220px de cofres/contratos y >=450px de dorados
+  mapa.spawns = generarSpawnsJugadores(mapa, numSpawns);
+
+  return mapa;
 }
 
 // ---------------------------------------------------------------------------
@@ -325,7 +462,7 @@ function aplicarTrampa(jugador, tipo, codigo) {
     const perder = Math.min(4, jugador.contratos);
     jugador.contratos -= perder;
     for (let k = 0; k < perder; k++) {
-      const pos = posicionLibre(mapa, mapaExcluir(mapa));
+      const pos = buscarPosicionLibreParaEntidad(mapa, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
       if (pos) {
         const contratoNuevo = { id: 'cR_' + Date.now() + '_' + k, x: pos.x, y: pos.y, recogido: false };
         mapa.contratos.push(contratoNuevo);
@@ -490,7 +627,7 @@ function iniciarLoopJuego(codigo) {
       ahora - sala.partida.ultimoSpawnContrato > sala.partida.intervaloSpawnContrato) {
       sala.partida.ultimoSpawnContrato = ahora;
       sala.partida.intervaloSpawnContrato = Math.max(4000, sala.partida.intervaloSpawnContrato - 500);
-      const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
+      const pos = buscarPosicionLibreParaEntidad(mapaDin, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
       if (pos) {
         const contratoNuevo = { id: 'cDyn_' + ahora + '_' + Math.floor(Math.random() * 1000), x: pos.x, y: pos.y, recogido: false };
         mapaDin.contratos.push(contratoNuevo);
@@ -498,10 +635,10 @@ function iniciarLoopJuego(codigo) {
       }
     }
 
-    // Respawn de contratos recogidos (2s, nunca desaparecen solos)
+    // Respawn de contratos recogidos (2s, libres de muros, jugadores >=180px y objetos >=65px)
     (mapaDin.contratos || []).forEach(c => {
       if (c.recogido && c.reaparicion && ahora > c.reaparicion) {
-        const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
+        const pos = buscarPosicionLibreParaEntidad(mapaDin, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
         if (pos) {
           c.x = pos.x; c.y = pos.y; c.recogido = false; c.reaparicion = 0;
           io.to(codigo).emit('contratoCreado', { contratoId: c.id, x: pos.x, y: pos.y });
@@ -509,10 +646,21 @@ function iniciarLoopJuego(codigo) {
       }
     });
 
-    // Respawn de cofres normales (15s) y sorpresa dorada (20s, nueva posicion libre aleatoria)
-    [...(mapaDin.cofres || []), ...(mapaDin.cofresSorpresa || [])].forEach(cofre => {
+    // Respawn de cofres normales (15s): libres de muros, jugadores >=180px y otros objetos >=65px
+    (mapaDin.cofres || []).forEach(cofre => {
       if (cofre.recogido && cofre.reaparicion && ahora > cofre.reaparicion) {
-        const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
+        const pos = buscarPosicionLibreParaEntidad(mapaDin, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
+        if (pos) {
+          cofre.x = pos.x; cofre.y = pos.y; cofre.activa = true; cofre.recogido = false; cofre.reaparicion = 0;
+          io.to(codigo).emit('cofreCreado', { cofreId: cofre.id, x: pos.x, y: pos.y });
+        }
+      }
+    });
+
+    // Respawn de Cofres Sorpresa dorados (20s): lejos de otros dorados y de jugadores/bots vivos
+    (mapaDin.cofresSorpresa || []).forEach(cofre => {
+      if (cofre.recogido && cofre.reaparicion && ahora > cofre.reaparicion) {
+        const pos = elegirPosicionCofreSorpresa(mapaDin, sala.jugadores || []);
         if (pos) {
           cofre.x = pos.x; cofre.y = pos.y; cofre.activa = true; cofre.recogido = false; cofre.reaparicion = 0;
           io.to(codigo).emit('cofreCreado', { cofreId: cofre.id, x: pos.x, y: pos.y });
@@ -523,7 +671,7 @@ function iniciarLoopJuego(codigo) {
     // Respawn de trampas consumidas (tras unos segundos)
     (mapaDin.trampas || []).forEach(trampa => {
       if (!trampa.activa && trampa.reaparicion && ahora > trampa.reaparicion) {
-        const pos = posicionLibre(mapaDin, mapaExcluir(mapaDin));
+        const pos = buscarPosicionLibreParaEntidad(mapaDin, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
         if (pos) {
           trampa.x = pos.x; trampa.y = pos.y; trampa.activa = true; trampa.reaparicion = 0;
           io.to(codigo).emit('trampaReaparicion', { trampaId: trampa.id, x: pos.x, y: pos.y, tipo: trampa.tipo });
@@ -544,7 +692,7 @@ function iniciarLoopJuego(codigo) {
       if (j.isTrapped) {
         if (!j.trappedUntil) j.trappedUntil = ahora + RESCATE_FANTASMA_MS;
         if (ahora >= j.trappedUntil) {
-          liberarDeEdificio(j, mapaDin);
+          liberarDeEdificio(j, mapaDin, sala.jugadores || []);
         }
       }
     });
@@ -1028,7 +1176,7 @@ io.on('connection', (socket) => {
     if (!jugador || jugador.bot) return;
     if (!jugador.isTrapped || jugador.contratos < COSTE_RESCATE_FANTASMA) return;
     jugador.contratos -= COSTE_RESCATE_FANTASMA;
-    liberarDeEdificio(jugador, sala.partida.mapa);
+    liberarDeEdificio(jugador, sala.partida.mapa, sala.jugadores || []);
     io.to(codigo).emit('rescateFantasmaResuelto', {
       jugadorId: jugador.id,
       x: jugador.x,

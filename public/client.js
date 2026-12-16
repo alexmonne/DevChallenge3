@@ -100,12 +100,48 @@ function puntoLibreJugadorCliente(x, y, mapa) {
   return !(mapa.paredes || []).some(pared => solapaRectCliente(rect, pared));
 }
 
+function esPosicionLibreDeEntidades(x, y, radioMinimo, listasEntidades) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const margenBorde = Math.min(radioMinimo, 24);
+  if (x < margenBorde || x > MAP_SIZE_CLIENTE - margenBorde) return false;
+  if (y < margenBorde || y > MAP_SIZE_CLIENTE - margenBorde) return false;
+  const listas = Array.isArray(listasEntidades) ? listasEntidades : [];
+  const entidades = listas.every(l => Array.isArray(l)) ? listas.flat() : listas;
+  for (const ent of entidades) {
+    if (!ent) continue;
+    if (ent.recogido === true || ent.activa === false || ent.vivo === false) continue;
+    if (Number.isFinite(ent.w) && Number.isFinite(ent.h)) {
+      const cercaX = Math.max(ent.x, Math.min(x, ent.x + ent.w));
+      const cercaY = Math.max(ent.y, Math.min(y, ent.y + ent.h));
+      if (Math.hypot(x - cercaX, y - cercaY) < radioMinimo) return false;
+    } else if (Number.isFinite(ent.x) && Number.isFinite(ent.y)) {
+      if (Math.hypot(x - ent.x, y - ent.y) < radioMinimo) return false;
+    }
+  }
+  return true;
+}
+
+function esPosicionLibreRespawnJugadorCliente(x, y, mapa, jugador) {
+  if (!esPosicionLibreDeEntidades(x, y, 24, [(mapa && mapa.paredes) || []])) return false;
+  const otros = Object.values(estadoJuegoActual || {}).filter(j =>
+    j && j !== jugador && (!jugador || j.id !== jugador.id) && Number.isFinite(j.x) && Number.isFinite(j.y)
+  );
+  if (!esPosicionLibreDeEntidades(x, y, 180, [otros])) return false;
+  const objetos = [
+    ...((mapa && mapa.cofres) || []),
+    ...((mapa && mapa.cofresSorpresa) || []),
+    ...((mapa && mapa.contratos) || [])
+  ];
+  if (!esPosicionLibreDeEntidades(x, y, 65, [objetos])) return false;
+  return true;
+}
+
 function liberarDeEdificio(jugador, mapa) {
   if (!jugador || !mapa) return;
   const inicioX = Number.isFinite(jugador.x) ? jugador.x : MAP_SIZE_CLIENTE / 2;
   const inicioY = Number.isFinite(jugador.y) ? jugador.y : MAP_SIZE_CLIENTE / 2;
 
-  if (puntoLibreJugadorCliente(inicioX, inicioY, mapa)) {
+  if (esPosicionLibreRespawnJugadorCliente(inicioX, inicioY, mapa, jugador)) {
     jugador.isTrapped = false;
     jugador.trappedUntil = 0;
     return;
@@ -120,7 +156,7 @@ function liberarDeEdificio(jugador, mapa) {
       const angulo = (i / pasos) * Math.PI * 2 + desfase;
       const x = inicioX + Math.cos(angulo) * radio;
       const y = inicioY + Math.sin(angulo) * radio;
-      if (puntoLibreJugadorCliente(x, y, mapa)) {
+      if (esPosicionLibreRespawnJugadorCliente(x, y, mapa, jugador)) {
         jugador.x = x;
         jugador.y = y;
         jugador.isTrapped = false;
@@ -134,7 +170,7 @@ function liberarDeEdificio(jugador, mapa) {
   let mejorSpawn = null;
   let mejorDistancia = Infinity;
   for (const spawn of spawns) {
-    if (!puntoLibreJugadorCliente(spawn.x, spawn.y, mapa)) continue;
+    if (!esPosicionLibreRespawnJugadorCliente(spawn.x, spawn.y, mapa, jugador)) continue;
     const d = Math.hypot(spawn.x - inicioX, spawn.y - inicioY);
     if (d < mejorDistancia) {
       mejorDistancia = d;
@@ -1919,7 +1955,8 @@ socket.on('cofreNormalResultado', ({ resultado, trampa, nombre, habilidad }) => 
 
 socket.on('cofreCreado', ({ cofreId, x, y }) => {
   if (!mapaActual) return;
-  const existente = mapaActual.cofres.find(c => c.id === cofreId);
+  const existente = (mapaActual.cofres || []).find(c => c.id === cofreId) ||
+    (mapaActual.cofresSorpresa || []).find(c => c.id === cofreId);
   if (existente) {
     existente.x = x; existente.y = y; existente.activa = true; existente.recogido = false;
   }
