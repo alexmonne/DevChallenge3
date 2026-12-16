@@ -882,10 +882,13 @@ button {
 .control-reglas button { width: 44px; height: 44px; font-size: 1.25rem; }
 
 .minimapa-container {
-  position: absolute; bottom: 1rem; right: 1rem;
+  position: fixed; bottom: 16px; right: 16px;
   background: rgba(0,0,0,0.55); border: 2px solid rgba(255,255,255,0.45);
   border-radius: var(--radius); padding: 0.5rem; pointer-events: auto;
   box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+}
+.minimapa-container canvas {
+  display: block; width: 230px; height: 230px;
 }
 
 /* HUD - 4 columnas alineadas en una fila con separadores sutiles */

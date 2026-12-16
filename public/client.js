@@ -1377,6 +1377,8 @@ function actualizarHUDPosicion() {
     canvas = document.getElementById('canvas-juego');
     ctx = canvas.getContext('2d');
     minimapa = document.getElementById('minimapa');
+    minimapa.width = 230;
+    minimapa.height = 230;
     mCtx = minimapa.getContext('2d');
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
@@ -1590,7 +1592,7 @@ function bucleJuego() {
         ctx.fillText(etiqueta, j.x, j.y - 22);
       });
 
-    // Dron Topográfico: anillo radar sutil + flecha guía hacia el Cofre Sorpresa Dorado más cercano
+    // Dron Topográfico: puntero compacto orbitando al jugador hacia el Cofre Sorpresa Dorado más cercano
     if (yo && yo.habilidad && yo.habilidad.id === 'dron' && yo.habilidadActiva && mapaActual) {
       let masCercano = null;
       let mejorDist = Infinity;
@@ -1601,38 +1603,28 @@ function bucleJuego() {
       }
       if (masCercano) {
         const ang = Math.atan2(masCercano.y - yo.y, masCercano.x - yo.x);
-        const radioAnillo = 42;
-        const radioBase = 30;
-        const radioPunta = radioBase + 16;
-        // Anillo radar sutil
+        const pulso = 1 + 0.08 * Math.sin(Date.now() / 150);
+        ctx.save();
+        ctx.translate(yo.x, yo.y);
+        ctx.rotate(ang);
+        ctx.translate(36, 0);
+        ctx.scale(pulso, pulso);
         ctx.beginPath();
-        ctx.arc(yo.x, yo.y, radioAnillo, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(6, 182, 212, 0.30)';
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-8, 7);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, -7);
+        ctx.closePath();
+        ctx.fillStyle = '#FBBF24';
+        ctx.strokeStyle = '#1E293B';
         ctx.lineWidth = 2;
-        ctx.stroke();
-        // Flecha guía (contorno oscuro)
-        const puntaX = yo.x + Math.cos(ang) * radioPunta;
-        const puntaY = yo.y + Math.sin(ang) * radioPunta;
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(yo.x, yo.y);
-        ctx.lineTo(puntaX, puntaY);
-        ctx.stroke();
-        // Flecha brillante cian
-        ctx.strokeStyle = '#22d3ee';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.moveTo(yo.x, yo.y);
-        ctx.lineTo(puntaX, puntaY);
-        ctx.stroke();
-        // Punta de flecha rellena
-        ctx.fillStyle = '#22d3ee';
-        ctx.beginPath();
-        ctx.moveTo(puntaX, puntaY);
-        ctx.lineTo(puntaX + Math.cos(ang + 2.5) * 8, puntaY + Math.sin(ang + 2.5) * 8);
-        ctx.lineTo(puntaX + Math.cos(ang - 2.5) * 8, puntaY + Math.sin(ang - 2.5) * 8);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        ctx.shadowBlur = 6;
         ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+        ctx.restore();
       }
     }
   }
@@ -1721,36 +1713,37 @@ function bucleJuego() {
   actualizarHUDPosicion();
   if (yo) actualizarModalRescate(yo);
 
-  const escala = 150 / 2400;
-  mCtx.clearRect(0, 0, 150, 150);
+  const escalaX = minimapa.width / MAP_SIZE_CLIENTE;
+  const escalaY = minimapa.height / MAP_SIZE_CLIENTE;
+  mCtx.clearRect(0, 0, minimapa.width, minimapa.height);
   mCtx.fillStyle = 'rgba(255,255,255,0.2)';
-  mCtx.fillRect(0, 0, 150, 150);
+  mCtx.fillRect(0, 0, minimapa.width, minimapa.height);
   if (mapaActual) {
     (mapaActual.paredes || []).forEach(p => {
       mCtx.fillStyle = '#7f8c8d';
-      mCtx.fillRect(p.x * escala, p.y * escala, p.w * escala, p.h * escala);
+      mCtx.fillRect(p.x * escalaX, p.y * escalaY, p.w * escalaX, p.h * escalaY);
     });
     (mapaActual.contratos || []).forEach(c => {
       if (!c.recogido) {
         mCtx.fillStyle = '#f1c40f';
-        mCtx.fillRect(c.x * escala - 1, c.y * escala - 1, 2, 2);
+        mCtx.fillRect(c.x * escalaX - 1, c.y * escalaY - 1, 2, 2);
       }
     });
     (mapaActual.cofres || []).forEach(k => {
       if (k.activa && !k.recogido) {
         mCtx.fillStyle = '#b45309';
-        mCtx.fillRect(k.x * escala - 1.5, k.y * escala - 1.5, 3, 3);
+        mCtx.fillRect(k.x * escalaX - 1.5, k.y * escalaY - 1.5, 3, 3);
       }
     });
     (mapaActual.cofresSorpresa || []).forEach(k => {
       if (k.activa && !k.recogido) {
         mCtx.fillStyle = '#f59e0b';
-        mCtx.fillRect(k.x * escala - 2.5, k.y * escala - 2.5, 5, 5);
+        mCtx.fillRect(k.x * escalaX - 2.5, k.y * escalaY - 2.5, 5, 5);
       }
     });
     Object.values(estadoJuegoActual || {}).forEach(j => {
       mCtx.fillStyle = j.id === miId ? '#fff' : j.color;
-      mCtx.fillRect(j.x * escala - 2, j.y * escala - 2, 4, 4);
+      mCtx.fillRect(j.x * escalaX - 2, j.y * escalaY - 2, 4, 4);
     });
   }
 
