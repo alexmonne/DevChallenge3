@@ -713,7 +713,7 @@ function finalizarPartida(codigo) {
 }
 
 // ---------------------------------------------------------------------------
-// Flujo: Reglas → Cofre de Habilidad (10s) → Cuenta atrás (5s) → Juego
+// Flujo: Cofre de Habilidad (10s) → Cuenta atrás (5s) → Juego
 // ---------------------------------------------------------------------------
 function avanzarACofreHabilidad(codigo) {
   const sala = salas[codigo];
@@ -926,7 +926,6 @@ io.on('connection', (socket) => {
 
     const jugadoresTablero = sala.modoBots ? sala.jugadores : sala.jugadores.filter(j => !j.bot);
 
-    sala.estado = 'reglas';
     sala.partida = {
       mapa: generarMapa(jugadoresTablero.length), spawnsAsignados: {},
       contratosRecogidos: {}, fin: false, ganador: null,
@@ -942,13 +941,8 @@ io.on('connection', (socket) => {
       if (j.bot) { j.ultimoX = j.x; j.ultimoY = j.y; j.ultimoMove = Date.now(); }
     });
 
-    io.to(codigo).emit('mostrarReglas', { sala, personajes: PERSONAJES });
-    // Tras leer las normas, pantalla del cofre de habilidad (10s)
-    setTimeout(() => {
-      const s = salas[codigo];
-      if (!s || s.estado !== 'reglas') return;
-      avanzarACofreHabilidad(codigo);
-    }, 6000);
+    // Salta directamente a la pantalla del cofre de habilidad (10s)
+    avanzarACofreHabilidad(codigo);
   });
 
   socket.on('abrirCofreHabilidad', ({ codigo }) => {

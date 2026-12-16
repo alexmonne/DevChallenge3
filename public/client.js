@@ -225,7 +225,6 @@ const views = {
   online: document.getElementById('view-online'),
   joinTransition: document.getElementById('view-join-transition'),
   lobby: document.getElementById('view-lobby'),
-  rules: document.getElementById('view-rules'),
   cofreHabilidad: document.getElementById('view-cofre-habilidad'),
   countdown: document.getElementById('view-countdown'),
   game: document.getElementById('view-game'),
@@ -443,6 +442,34 @@ if (btnVolumen) {
   });
 }
 actualizarIconoVolumen();
+
+const modalReglas = document.getElementById('modalReglas');
+const btnReglas = document.getElementById('btn-reglas');
+
+function toggleReglas(mostrar) {
+  if (!modalReglas) return;
+  const abrir = typeof mostrar === 'boolean' ? mostrar : !modalReglas.classList.contains('visible');
+  modalReglas.classList.toggle('visible', abrir);
+  modalReglas.setAttribute('aria-hidden', abrir ? 'false' : 'true');
+  if (btnReglas) btnReglas.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+}
+
+if (btnReglas) {
+  btnReglas.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleReglas();
+  });
+}
+if (modalReglas) {
+  modalReglas.addEventListener('click', (e) => {
+    if (e.target === modalReglas) toggleReglas(false);
+  });
+}
+document.getElementById('btn-cerrar-reglas')?.addEventListener('click', () => toggleReglas(false));
+document.getElementById('btn-cerrar-reglas-pie')?.addEventListener('click', () => toggleReglas(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modalReglas && modalReglas.classList.contains('visible')) toggleReglas(false);
+});
 
 // VISTA 1: MENÚ
 const inputNombre = document.getElementById('input-nombre');
@@ -943,12 +970,7 @@ document.getElementById('btn-copiar-codigo').onclick = () => {
 
 document.getElementById('btn-back-menu-online').onclick = () => { resetEstadoClienteSala(); mostrarView('menu'); };
 
-// VISTA 4: REGLAS
-socket.on('mostrarReglas', () => {
-  mostrarView('rules');
-});
-
-// VISTA 4.5: COFRE DE HABILIDAD
+// VISTA 4: COFRE DE HABILIDAD
 let cofreAbiertoLocal = false;
 let cofreJugadoresLista = [];
 let cofreAbiertosIds = [];

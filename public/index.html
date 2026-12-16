@@ -12,6 +12,9 @@
     <div class="control-volumen">
       <button id="btn-volumen" title="Activar/desactivar sonido">🔊</button>
     </div>
+    <div class="control-reglas">
+      <button id="btn-reglas" type="button" title="Reglas del juego" aria-controls="modalReglas" aria-expanded="false">📖</button>
+    </div>
 
     <section id="view-menu" class="view active">
       <div class="menu-hero">
@@ -135,12 +138,13 @@
         <div id="mensaje-error-lobby" class="error-message"></div>
       </div>
     </section>
-    <section id="view-rules" class="view">
-      <div class="rules-wrap">
+    <div id="modalReglas" class="modal-reglas" aria-hidden="true">
+      <div class="modal-reglas-panel">
         <div class="rules-container">
+          <button id="btn-cerrar-reglas" type="button" class="modal-reglas-cerrar" title="Cerrar reglas" aria-label="Cerrar reglas">✕</button>
           <header class="rules-header">
             <div class="rules-badge">MANUAL DE OBRA</div>
-            <h2 class="view-title rules-title">Reglas del Juego</h2>
+            <h2 id="modal-reglas-titulo" class="view-title rules-title">Reglas del Juego</h2>
             <p class="rules-subtitle">Objetivo, controles y sabotajes antes de entrar al tablero</p>
           </header>
 
@@ -150,8 +154,7 @@
                 <span class="rules-icon rules-icon-objetivo">📄</span>
                 <h3 class="rules-block-title">Objetivo</h3>
               </div>
-              <p class="rules-objetivo-text">Recoge <span class="rules-goal-number">20</span> <strong>Contratos de Obra</strong> de los 50 repartidos por el mapa.</p>
-              <p class="rules-objetivo-note">¡El primero en llegar a 20 gana!</p>
+              <p class="rules-objetivo-text">Recoge <span class="rules-goal-number">20</span> <strong>Contratos</strong> antes que nadie para ganar.</p>
             </section>
 
             <section class="rules-block rules-block-controles">
@@ -159,13 +162,7 @@
                 <span class="rules-icon rules-icon-controles">🎮</span>
                 <h3 class="rules-block-title">Controles</h3>
               </div>
-              <p class="rules-controles-label">MUÉVETE CON</p>
-              <div class="rules-keys">
-                <span class="keycap">W</span>
-                <span class="keycap">A</span>
-                <span class="keycap">S</span>
-                <span class="keycap">D</span>
-              </div>
+              <p class="rules-controles-text">Muévete con W A S D · Usa habilidad con T</p>
             </section>
           </div>
 
@@ -184,7 +181,7 @@
                   <span class="trampa-tag">5s</span>
                 </div>
                 <strong>Inspección de Trabajo</strong>
-                <p>Te inmoviliza durante 5 segundos.</p>
+                <p>Te deja inmovilizado durante 5 segundos.</p>
               </div>
               <div class="trampa-item">
                 <div class="trampa-top">
@@ -192,7 +189,7 @@
                   <span class="trampa-tag">4s</span>
                 </div>
                 <strong>Cemento Fresco</strong>
-                <p>Reduce tu velocidad al 50% durante 4 segundos.</p>
+                <p>Reduce tu velocidad a la mitad durante 4 segundos.</p>
               </div>
               <div class="trampa-item">
                 <div class="trampa-top">
@@ -200,7 +197,7 @@
                   <span class="trampa-tag">-4 contratos</span>
                 </div>
                 <strong>Multa Urbanística</strong>
-                <p>Resta 4 contratos (sin bajar de 0). Los contratos restados reaparecen en el mapa.</p>
+                <p>Pierdes hasta 4 contratos (vuelven al mapa).</p>
               </div>
               <div class="trampa-item">
                 <div class="trampa-top">
@@ -208,7 +205,7 @@
                   <span class="trampa-tag">5s · Invertido</span>
                 </div>
                 <strong>Corte de Luz</strong>
-                <p>Invierte tus controles durante 5 segundos.</p>
+                <p>Invierte tus controles de movimiento.</p>
               </div>
               <div class="trampa-item">
                 <div class="trampa-top">
@@ -216,7 +213,7 @@
                   <span class="trampa-tag">Cofre</span>
                 </div>
                 <strong>Cofres normales (📦)</strong>
-                <p>Al abrirlo: 60% trampa individual, 35% habilidad aleatoria (o renueva la tuya) y 5% Cheque en Blanco (+6 contratos).</p>
+                <p>60% trampa individual · 35% habilidad · 5% Cheque en Blanco (+6 contratos).</p>
               </div>
               <div class="trampa-item">
                 <div class="trampa-top">
@@ -224,7 +221,7 @@
                   <span class="trampa-tag">Sorpresa</span>
                 </div>
                 <strong>Cofres Sorpresa dorados (🏆)</strong>
-                <p>3 cofres en el mapa (reaparecen cada 20s). Quien lo abre es inmune y lanza una trampa a todos los rivales.</p>
+                <p>3 en el mapa (reaparecen cada 20s). Sabotean a todos los rivales.</p>
               </div>
             </div>
           </section>
@@ -244,7 +241,7 @@
                   <span class="habilidad-tag">5s</span>
                 </div>
                 <strong>Sprint de Obra</strong>
-                <p>Aumenta tu velocidad de movimiento un +65% durante 5 segundos. Ideal para llegar antes a los contratos o escapar de rivales.</p>
+                <p>Aumenta tu velocidad un +65%.</p>
               </div>
               <div class="habilidad-item">
                 <div class="habilidad-top">
@@ -252,7 +249,7 @@
                   <span class="habilidad-tag">6s</span>
                 </div>
                 <strong>Casco Blindado</strong>
-                <p>Te vuelve 100% inmune a cualquier trampa durante 6 segundos, anulando también efectos negativos activos.</p>
+                <p>Inmunidad total a trampas y limpia efectos activos.</p>
               </div>
               <div class="habilidad-item">
                 <div class="habilidad-top">
@@ -260,7 +257,7 @@
                   <span class="habilidad-tag">5s</span>
                 </div>
                 <strong>Imán de Contratos</strong>
-                <p>Atrae automáticamente los Contratos de Obra cercanos dentro de un radio amplio hacia tu personaje.</p>
+                <p>Atrae los contratos cercanos hacia ti.</p>
               </div>
               <div class="habilidad-item">
                 <div class="habilidad-top">
@@ -268,7 +265,7 @@
                   <span class="habilidad-tag">4s</span>
                 </div>
                 <strong>Fantasma</strong>
-                <p>Te deja atravesar muros y edificios grises como un fantasma. Si se acaba el tiempo dentro de un muro, te empuja fuera.</p>
+                <p>Atraviesa muros y edificios (si acabas dentro, pide rescate).</p>
               </div>
               <div class="habilidad-item">
                 <div class="habilidad-top">
@@ -276,7 +273,7 @@
                   <span class="habilidad-tag">5s</span>
                 </div>
                 <strong>Doble Firma</strong>
-                <p>Cada Contrato de Obra que recojas vale doble (+2 contratos) durante 5 segundos.</p>
+                <p>Cada contrato que recoges suma +2 en vez de +1.</p>
               </div>
               <div class="habilidad-item">
                 <div class="habilidad-top">
@@ -289,14 +286,12 @@
             </div>
           </section>
 
-          <div class="rules-reading">
-            <span class="rules-reading-icon">📖</span>
-            <span>Leyendo las normas...</span>
-            <span class="rules-reading-bar"><span class="rules-reading-bar-fill"></span></span>
+          <div class="rules-footer">
+            <button id="btn-cerrar-reglas-pie" type="button" class="btn btn-primary">Cerrar</button>
           </div>
         </div>
       </div>
-    </section>
+    </div>
 
     <section id="view-countdown" class="view">
       <div class="container">

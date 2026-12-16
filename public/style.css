@@ -31,13 +31,17 @@ button {
   cursor: pointer;
 }
 
-.control-volumen {
+.control-volumen,
+.control-reglas {
   position: fixed;
-  top: 1.25rem; right: 1.25rem;
+  top: 1.25rem;
   z-index: 1200;
 }
+.control-volumen { right: 1.25rem; }
+.control-reglas { right: calc(1.25rem + 48px + 12px); }
 
-.control-volumen button {
+.control-volumen button,
+.control-reglas button {
   width: 48px; height: 48px; border-radius: 50%;
   background: var(--color-surface); color: var(--color-primary);
   border: 2px solid #ddd; font-size: 1.4rem;
@@ -45,7 +49,8 @@ button {
   transition: var(--transition);
 }
 
-.control-volumen button:hover { border-color: var(--color-secondary); transform: translateY(-2px); }
+.control-volumen button:hover,
+.control-reglas button:hover { border-color: var(--color-secondary); transform: translateY(-2px); }
 
 .container { max-width: 900px; margin: 0 auto; padding: 2rem; }
 
@@ -541,17 +546,44 @@ button {
   .lobby-actions-row { grid-template-columns: 1fr; }
 }
 
-#view-rules.active {
-  display: flex;
-  align-items: center;
+.modal-reglas {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  display: none;
   justify-content: center;
-  min-height: 100vh;
-  height: 100vh;
-  overflow: hidden;
-  padding: 12px;
+  align-items: center;
+  overflow-y: auto;
+  padding: 24px 16px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
   box-sizing: border-box;
 }
-.rules-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.modal-reglas.visible { display: flex; animation: modalReglasEntrar 0.18s ease; }
+.modal-reglas-panel {
+  max-width: 1120px; width: 100%; margin: auto;
+  max-height: calc(100vh - 48px); display: flex;
+}
+.modal-reglas .rules-container {
+  max-width: none; width: 100%; margin: 0; padding: 32px 40px 24px;
+  max-height: calc(100vh - 48px); overflow: auto; position: relative;
+}
+.modal-reglas-cerrar {
+  position: absolute; top: 16px; right: 16px;
+  width: 42px; height: 42px; border-radius: 50%;
+  background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155;
+  font-size: 1.15rem; font-weight: 800; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  transition: var(--transition);
+  z-index: 2;
+}
+.modal-reglas-cerrar:hover { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; transform: scale(1.05); }
+.rules-footer { display: flex; justify-content: center; margin-top: 20px; }
+@keyframes modalReglasEntrar {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .rules-container {
   max-width: 1120px; width: 92%; margin: 0 auto; padding: 36px 44px;
   background: var(--color-surface); border: 1px solid #e2e8f0; border-radius: 24px;
@@ -578,8 +610,8 @@ button {
 
 .rules-top-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
   margin-bottom: 18px;
   align-items: stretch;
 }
@@ -601,7 +633,7 @@ button {
 .rules-block-hint { font-size: 0.8rem; color: #94a3b8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; }
 
 /* Objetivo */
-.rules-block-objetivo { justify-content: center; }
+.rules-block-objetivo { justify-content: center; align-items: center; text-align: center; }
 .rules-objetivo-text { font-size: 1.12rem; color: #334155; line-height: 1.6; margin: 0; }
 .rules-goal-number {
   display: inline-flex; align-items: center; justify-content: center;
@@ -613,8 +645,9 @@ button {
 }
 .rules-objetivo-note { margin-top: 12px; font-size: 1rem; color: #64748b; font-weight: 600; }
 
-/* Controles - teclas 3D */
-.rules-block-controles { align-items: flex-start; justify-content: center; }
+/* Controles */
+.rules-block-controles { align-items: center; justify-content: center; text-align: center; }
+.rules-controles-text { font-size: 1.05rem; color: #334155; font-weight: 700; line-height: 1.6; margin: 0; }
 .rules-controles-label { font-size: 0.95rem; color: #64748b; font-weight: 700; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 1px; }
 .rules-keys { display: flex; gap: 16px; align-items: center; }
 .keycap {
@@ -634,21 +667,18 @@ button {
 .rules-block-trampas { padding: 18px 22px 20px; }
 .trampas-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
   align-items: stretch;
 }
 .trampa-item {
-  grid-column: span 2;
   background: #ffffff; border: 1px solid #e2e8f0;
   border-radius: 16px; padding: 16px 16px 14px;
   display: flex; flex-direction: column; gap: 8px;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
-  min-height: 136px;
+  height: 100%;
   box-sizing: border-box;
 }
-.trampa-item:nth-child(4) { grid-column: 2 / span 2; }
-.trampa-item:nth-child(5) { grid-column: 4 / span 2; }
 .trampa-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 .trampa-emoji {
   width: 48px; height: 48px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center;
@@ -692,12 +722,11 @@ button {
 }
 
 @media (max-width: 980px) {
-  #view-rules.active { height: auto; min-height: 100vh; overflow: auto; padding: 16px; }
-  .rules-wrap { height: auto; }
-  .rules-container { max-height: none; overflow: visible; }
+  .modal-reglas { padding: 12px; }
+  .modal-reglas .rules-container { padding: 24px 16px 20px; max-height: calc(100vh - 24px); }
   .rules-top-row { grid-template-columns: 1fr; gap: 14px; }
   .trampas-grid { grid-template-columns: repeat(2, 1fr); }
-  .trampa-item, .trampa-item:nth-child(4), .trampa-item:nth-child(5) { grid-column: auto; min-height: 110px; }
+  .trampa-item { min-height: 110px; }
 }
 @media (max-width: 640px) {
   .rules-container { padding: 16px; }
@@ -716,7 +745,7 @@ button {
 .habilidad-item {
   background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 14px 12px;
   display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
-  min-height: 150px; box-sizing: border-box;
+  height: 100%; box-sizing: border-box;
 }
 .habilidad-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .habilidad-emoji { width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem; flex: 0 0 44px; border: 1px solid transparent; }
@@ -846,9 +875,11 @@ button {
 .btn-juego--abandonar { color: #fff; background: var(--color-danger); }
 .btn-juego--pausar { color: #fff; background: var(--color-primary); }
 
-/* Botón de sonido alineado con la altura del HUD (parte superior derecha) */
+/* Botones de sonido y reglas alineados con la altura del HUD (parte superior derecha) */
 .control-volumen { top: 1.2rem; right: 1rem; }
-.control-volumen button { width: 44px; height: 44px; font-size: 1.25rem; }
+.control-reglas { top: 1.2rem; right: calc(1rem + 44px + 10px); }
+.control-volumen button,
+.control-reglas button { width: 44px; height: 44px; font-size: 1.25rem; }
 
 .minimapa-container {
   position: absolute; bottom: 1rem; right: 1rem;
