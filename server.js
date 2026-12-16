@@ -21,15 +21,51 @@ const PORT = process.env.PORT || 3000;
 const VELOCIDAD_BASE = 4;
 
 const DIFICULTADES = [
-  { id: 'facil', nombre: 'Fácil', reaccion: 60, radioObjeto: 220, ruido: 0.5 },
-  { id: 'medio', reaccion: 45, radioObjeto: 300, ruido: 0.25 },
-  { id: 'dificil', reaccion: 30, radioObjeto: 450, ruido: 0.08 },
-  { id: 'extremo', reaccion: 12, radioObjeto: Infinity, ruido: 0 }
+  { id: 'facil', nombre: 'Fácil', reaccion: 65, radioObjeto: 200, ruido: 0.6, delayRecogida: 500, ignorarCofreP: 0.6, delayHabilidad: 4000, profile: 'facil' },
+  { id: 'medio', nombre: 'Medio', reaccion: 45, radioObjeto: 300, ruido: 0.25, delayRecogida: 200, ignorarCofreP: 0.2, delayHabilidad: 2000, profile: 'medio' },
+  { id: 'dificil', nombre: 'Difícil', reaccion: 22, radioObjeto: 550, ruido: 0.05, delayRecogida: 30, ignorarCofreP: 0, delayHabilidad: 800, profile: 'dificil' },
+  { id: 'extremo', nombre: 'Extremo', reaccion: 5, radioObjeto: Infinity, ruido: 0, delayRecogida: 0, ignorarCofreP: 0, delayHabilidad: 200, profile: 'extremo' }
 ];
 const DIFICULTAD_DEFAULT = 'medio';
 
 function dificultadDeSala(sala) {
   return DIFICULTADES.find(d => d.id === sala.dificultad) || DIFICULTADES.find(d => d.id === DIFICULTAD_DEFAULT);
+}
+function resolverColisionMovimiento(entidad, mapaParedes, velX, velY) {
+  const isGhost = entidad.habilidadActiva && entidad.habilidad && entidad.habilidad.id === 'plano';
+  let rx = Math.max(14, Math.min(MAP_SIZE - 14, entidad.x + velX));
+  let ry = Math.max(14, Math.min(MAP_SIZE - 14, entidad.y + velY));
+
+  if (isGhost) {
+    entidad.x = rx;
+    entidad.y = ry;
+    return;
+  }
+
+  const radius = 14;
+  for (const p of mapaParedes) {
+    // True Circle-vs-Rectangle AABB Push-Out
+    const closestX = Math.max(p.x, Math.min(rx, p.x + p.w));
+    const closestY = Math.max(p.y, Math.min(ry, p.y + p.h));
+    const distX = rx - closestX;
+    const distY = ry - closestY;
+    const distSq = distX * distX + distY * distY;
+
+    if (distSq < radius * radius) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        const overlap = radius - dist;
+        rx += (distX / dist) * overlap;
+        ry += (distY / dist) * overlap;
+      } else {
+        // exact center overlap fallback
+        rx += radius;
+      }
+    }
+  }
+
+  entidad.x = Math.max(14, Math.min(MAP_SIZE - 14, rx));
+  entidad.y = Math.max(14, Math.min(MAP_SIZE - 14, ry));
 }
 
 // ---------------------------------------------------------------------------
@@ -542,15 +578,209 @@ function recogerCofre(sala, jugadorId, cofre, codigo) {
 // ---------------------------------------------------------------------------
 // IA de bots
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// 2D Grid A* Pathfinding (CELL_SIZE = 40)
+// ---------------------------------------------------------------------------
+const CELL_SIZE = 40;
+const GRID_COLS = Math.ceil(MAP_SIZE / CELL_SIZE);
+const GRID_ROWS = Math.ceil(MAP_SIZE / CELL_SIZE);
+
+function construirGridNavegacion(mapaParedes) {
+  const walkable = Array.from({ length: GRID_COLS }, () => Array(GRID_ROWS).fill(true));
+  const playerRadius = 14;
+  const pad = playerRadius + Math.ceil(CELL_SIZE * 0.65); // playerRadius + 26px
+
+  for (let c = 0; c < GRID_COLS; c++) {
+    for (let r = 0; r < GRID_ROWS; r++) {
+      const cx = c * CELL_SIZE + CELL_SIZE / 2;
+      const cy = r * CELL_SIZE + CELL_SIZE / 2;
+      const cellRect = { x: cx - pad, y: cy - pad, w: pad * 2, h: pad * 2 };
+      for (const p of mapaParedes) {
+        if (colisionRect(cellRect, p)) {
+          walkable[c][r] = false;
+          break;
+        }
+      }
+    }
+  }
+  return walkable;
+}
+
+function getNearestWalkableCell(x, y, walkable) {
+  let c = Math.floor(x / CELL_SIZE);
+  let r = Math.floor(y / CELL_SIZE);
+  c = Math.max(0, Math.min(GRID_COLS - 1, c));
+  r = Math.max(0, Math.min(GRID_ROWS - 1, r));
+
+  if (walkable[c][r]) return { c, r, x: c * CELL_SIZE + CELL_SIZE / 2, y: r * CELL_SIZE + CELL_SIZE / 2 };
+
+  let radius = 1;
+  while (radius < Math.max(GRID_COLS, GRID_ROWS)) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue;
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc >= 0 && nc < GRID_COLS && nr >= 0 && nr < GRID_ROWS) {
+          if (walkable[nc][nr]) {
+            return { c: nc, r: nr, x: nc * CELL_SIZE + CELL_SIZE / 2, y: nr * CELL_SIZE + CELL_SIZE / 2 };
+          }
+        }
+      }
+    }
+    radius++;
+  }
+  return { c, r, x: c * CELL_SIZE + CELL_SIZE / 2, y: r * CELL_SIZE + CELL_SIZE / 2 };
+}
+
+function calcularRutaAStar(startX, startY, targetX, targetY, walkable) {
+  const startCell = getNearestWalkableCell(startX, startY, walkable);
+  const goalCell = getNearestWalkableCell(targetX, targetY, walkable);
+
+  if (startCell.c === goalCell.c && startCell.r === goalCell.r) {
+    return [{ x: targetX, y: targetY }];
+  }
+
+  const openSet = [];
+  const closedSet = new Set();
+  const nodeMap = new Map();
+
+  const getKey = (c, r) => `${c},${r}`;
+
+  const startNode = {
+    c: startCell.c,
+    r: startCell.r,
+    x: startCell.x,
+    y: startCell.y,
+    g: 0,
+    h: Math.hypot(startCell.x - goalCell.x, startCell.y - goalCell.y),
+    f: 0,
+    parent: null
+  };
+  startNode.f = startNode.h;
+
+  openSet.push(startNode);
+  nodeMap.set(getKey(startCell.c, startCell.r), startNode);
+
+  const neighborsDirs = [
+    { dc: 0, dr: -1, cost: CELL_SIZE },
+    { dc: 0, dr: 1, cost: CELL_SIZE },
+    { dc: -1, dr: 0, cost: CELL_SIZE },
+    { dc: 1, dr: 0, cost: CELL_SIZE },
+    { dc: -1, dr: -1, cost: CELL_SIZE * 1.414 },
+    { dc: 1, dr: -1, cost: CELL_SIZE * 1.414 },
+    { dc: -1, dr: 1, cost: CELL_SIZE * 1.414 },
+    { dc: 1, dr: 1, cost: CELL_SIZE * 1.414 }
+  ];
+
+  let iterations = 0;
+  while (openSet.length > 0 && iterations < 600) {
+    iterations++;
+    let lowestIndex = 0;
+    for (let i = 1; i < openSet.length; i++) {
+      if (openSet[i].f < openSet[lowestIndex].f) lowestIndex = i;
+    }
+    const current = openSet.splice(lowestIndex, 1)[0];
+    const currentKey = getKey(current.c, current.r);
+
+    if (current.c === goalCell.c && current.r === goalCell.r) {
+      const path = [];
+      let temp = current;
+      while (temp.parent) {
+        path.unshift({ x: temp.x, y: temp.y });
+        temp = temp.parent;
+      }
+      path.push({ x: targetX, y: targetY });
+      return path;
+    }
+
+    closedSet.add(currentKey);
+
+    for (const d of neighborsDirs) {
+      const nc = current.c + d.dc;
+      const nr = current.r + d.dr;
+      const nKey = getKey(nc, nr);
+
+      if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= GRID_ROWS) continue;
+      if (!walkable[nc][nr]) continue;
+      if (closedSet.has(nKey)) continue;
+
+      if (d.dc !== 0 && d.dr !== 0) {
+        if (!walkable[current.c + d.dc][current.r] || !walkable[current.c][current.r + d.dr]) {
+          continue;
+        }
+      }
+
+      const tentativeG = current.g + d.cost;
+      let neighborNode = nodeMap.get(nKey);
+
+      if (!neighborNode) {
+        neighborNode = {
+          c: nc,
+          r: nr,
+          x: nc * CELL_SIZE + CELL_SIZE / 2,
+          y: nr * CELL_SIZE + CELL_SIZE / 2,
+          g: tentativeG,
+          h: Math.hypot((nc * CELL_SIZE + CELL_SIZE / 2) - goalCell.x, (nr * CELL_SIZE + CELL_SIZE / 2) - goalCell.y),
+          f: 0,
+          parent: current
+        };
+        neighborNode.f = neighborNode.g + neighborNode.h;
+        openSet.push(neighborNode);
+        nodeMap.set(nKey, neighborNode);
+      } else if (tentativeG < neighborNode.g) {
+        neighborNode.g = tentativeG;
+        neighborNode.f = neighborNode.g + neighborNode.h;
+        neighborNode.parent = current;
+        if (!openSet.includes(neighborNode)) openSet.push(neighborNode);
+      }
+    }
+  }
+
+  return [{ x: targetX, y: targetY }];
+}
+
+function lineaLibreDeParedes(mapaParedes, x1, y1, x2, y2) {
+  const pasos = 4;
+  for (let i = 1; i <= pasos; i++) {
+    const t = i / pasos;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    const rrect = { x: px - 8, y: py - 8, w: 16, h: 16 };
+    for (const pared of mapaParedes) {
+      if (colisionRect(rrect, pared)) return false;
+    }
+  }
+  return true;
+}
+
 function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
   const ahora = Date.now();
-  const lista = tipoObjeto === 'contrato'
+  const mapaParedes = sala.partida.mapa.paredes || [];
+
+  // Filter out blacklisted items for this bot
+  if (j._botBlacklist && j._botBlacklist.size > 0) {
+    for (const [id, exp] of j._botBlacklist.entries()) {
+      if (ahora > exp) j._botBlacklist.delete(id);
+    }
+  }
+
+  let lista = tipoObjeto === 'contrato'
     ? sala.partida.mapa.contratos.filter(c => !c.recogido)
     : tipoObjeto === 'cofre'
       ? [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa].filter(c => c.activa && !c.recogido)
       : [];
 
-  // Lock target item for at least 800ms - 1000ms if already targeted and valid
+  if (j._botBlacklist && j._botBlacklist.size > 0) {
+    lista = lista.filter(item => !j._botBlacklist.has(item.id || (item.x + '_' + item.y)));
+  }
+
+  // Easy mode: ignore mystery boxes half the time
+  if (confDif.id === 'facil' && tipoObjeto === 'cofre' && Math.random() < 0.5) {
+    return { objetivo: null, mejorDistancia: Infinity };
+  }
+
+  // Lock target item for stability if valid
   if (j._botTargetId && j._botTargetLockUntil && ahora < j._botTargetLockUntil) {
     const currentTarget = lista.find(item => (item.id || item.x + '_' + item.y) === j._botTargetId);
     if (currentTarget) {
@@ -561,19 +791,59 @@ function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
     }
   }
 
+  // Easy mode: pick semi-randomly from top 3 nearest items instead of strictly optimal
+  if (confDif.id === 'facil') {
+    const ordenados = lista
+      .map(obj => ({ obj, d: Math.hypot(j.x - obj.x, j.y - obj.y) }))
+      .filter(item => item.d <= confDif.radioObjeto)
+      .sort((a, b) => a.d - b.d);
+
+    if (ordenados.length > 0) {
+      const candidatos = ordenados.slice(0, 3);
+      const elegido = candidatos[Math.floor(Math.random() * candidatos.length)];
+      j._botTargetId = elegido.obj.id || (elegido.obj.x + '_' + elegido.obj.y);
+      j._botTargetLockUntil = ahora + 1000;
+      return { objetivo: elegido.obj, mejorDistancia: elegido.d };
+    }
+    return { objetivo: null, mejorDistancia: Infinity };
+  }
+
   let objetivo = null;
+  let mejorScore = Infinity;
   let mejorDistancia = Infinity;
+
   for (const obj of lista) {
     const d = Math.hypot(j.x - obj.x, j.y - obj.y);
-    if (d <= confDif.radioObjeto && d < mejorDistancia) {
+    if (d > confDif.radioObjeto) continue;
+
+    let score = d;
+    const conLineOfSight = lineaLibreDeParedes(mapaParedes, j.x, j.y, obj.x, obj.y);
+    if (!conLineOfSight) {
+      score += 1500; // Heavy virtual penalty for items blocked by a building
+    }
+
+    if (score < mejorScore) {
+      mejorScore = score;
       mejorDistancia = d;
       objetivo = obj;
     }
   }
 
   if (objetivo) {
-    j._botTargetId = objetivo.id || (objetivo.x + '_' + objetivo.y);
-    j._botTargetLockUntil = ahora + 900;
+    const itemId = objetivo.id || (objetivo.x + '_' + objetivo.y);
+    if (j._botTargetId !== itemId) {
+      j._botTargetId = itemId;
+      j._botTargetSince = ahora;
+    }
+    // Check if stalled on same target > 3.5s
+    if (j._botTargetSince && ahora - j._botTargetSince > 3500) {
+      if (!j._botBlacklist) j._botBlacklist = new Map();
+      j._botBlacklist.set(itemId, ahora + 5000); // 5s ignore map
+      j._botTargetId = null;
+      objetivo = null;
+    } else {
+      j._botTargetLockUntil = ahora + 900;
+    }
   } else {
     j._botTargetId = null;
     j._botTargetLockUntil = 0;
@@ -585,49 +855,248 @@ function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
 // Ángulos de escape en abanico cuando hay colisión inminente
 const ANGULOS_ESCAPE = [35, -35, 70, -70, 110, -110, 150];
 
+function getLineRectIntersection(x1, y1, x2, y2, rect) {
+  // Check if line segment (x1,y1)-(x2,y2) intersects or is inside rect
+  const rx1 = rect.x, ry1 = rect.y, rx2 = rect.x + rect.w, ry2 = rect.y + rect.h;
+  // Simple sampling along line segment
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    if (px >= rx1 && px <= rx2 && py >= ry1 && py <= ry2) return true;
+  }
+  return false;
+}
+
+function buscarObjetivoConWaypoints(sala, j, confDif, tipoObjeto = 'contrato') {
+  const ahora = Date.now();
+  const mapaParedes = sala.partida.mapa.paredes || [];
+
+  if (j._botBlacklist && j._botBlacklist.size > 0) {
+    for (const [id, exp] of j._botBlacklist.entries()) {
+      if (ahora > exp) j._botBlacklist.delete(id);
+    }
+  }
+
+  let lista = tipoObjeto === 'contrato'
+    ? sala.partida.mapa.contratos.filter(c => !c.recogido)
+    : tipoObjeto === 'cofre'
+      ? [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa].filter(c => c.activa && !c.recogido)
+      : [];
+
+  if (j._botBlacklist && j._botBlacklist.size > 0) {
+    lista = lista.filter(item => !j._botBlacklist.has(item.id || (item.x + '_' + item.y)));
+  }
+
+  // If bot already has a valid target locked and item is not collected/gone, keep it!
+  if (j._botTargetId) {
+    const lockedItem = lista.find(item => (item.id || (item.x + '_' + item.y)) === j._botTargetId);
+    if (lockedItem) {
+      // Check clear line of sight
+      if (lineaLibreDeParedes(mapaParedes, j.x, j.y, lockedItem.x, lockedItem.y)) {
+        return { targetX: lockedItem.x, targetY: lockedItem.y, mejorDistancia: Math.hypot(j.x - lockedItem.x, j.y - lockedItem.y), objetivo: lockedItem };
+      }
+    } else {
+      // Target was collected or gone, clear lock
+      j._botTargetId = null;
+    }
+  }
+
+  if (tipoObjeto === 'cofre' && Math.random() < (confDif.ignorarCofreP || 0)) {
+    return { targetX: null, targetY: null, mejorDistancia: Infinity, objetivo: null };
+  }
+
+  if (confDif.id === 'facil' && tipoObjeto === 'contrato') {
+    const ordenados = lista
+      .map(obj => ({ obj, d: Math.hypot(j.x - obj.x, j.y - obj.y) }))
+      .filter(item => item.d <= confDif.radioObjeto)
+      .sort((a, b) => a.d - b.d);
+
+    if (ordenados.length > 0) {
+      const candidatos = ordenados.slice(0, 3);
+      const elegido = candidatos[Math.floor(Math.random() * candidatos.length)];
+      j._botTargetId = elegido.obj.id || (elegido.obj.x + '_' + elegido.obj.y);
+      return { targetX: elegido.obj.x, targetY: elegido.obj.y, mejorDistancia: elegido.d, objetivo: elegido.obj };
+    }
+  }
+
+    const targetCounts = new Map();
+    for (const other of sala.jugadores) {
+      if (other.id !== j.id && other.bot && other._botTargetId) {
+        targetCounts.set(other._botTargetId, (targetCounts.get(other._botTargetId) || 0) + 1);
+      }
+    }
+
+    let objetivo = null;
+    let mejorScore = Infinity;
+    let mejorDistancia = Infinity;
+
+    for (const obj of lista) {
+      const d = Math.hypot(j.x - obj.x, j.y - obj.y);
+      if (d > confDif.radioObjeto && confDif.id !== 'extremo') continue;
+
+      let score = d;
+      const conLineOfSight = lineaLibreDeParedes(mapaParedes, j.x, j.y, obj.x, obj.y);
+      if (!conLineOfSight) {
+        score += 1500;
+      }
+
+      const itemId = obj.id || (obj.x + '_' + obj.y);
+      const claimedCount = targetCounts.get(itemId) || 0;
+      if (claimedCount > 0) {
+        // Difícil / Extremo: penaliza ítems ya seleccionados por otros bots (+500 por cada bot) para dispersar la manada
+        const penaltyMultiplier = confDif.id === 'extremo' ? 700 : (confDif.id === 'dificil' ? 500 : 200);
+        score += penaltyMultiplier * claimedCount;
+      }
+
+      if (confDif.id === 'extremo') {
+        for (const other of sala.jugadores) {
+          if (other.id === j.id) continue;
+          const dOther = Math.hypot(other.x - obj.x, other.y - obj.y);
+          if (dOther < d - 40) {
+            score += 2500;
+            break;
+          }
+        }
+      }
+
+      if (score < mejorScore) {
+        mejorScore = score;
+        mejorDistancia = d;
+        objetivo = obj;
+      }
+    }
+
+  if (!objetivo) {
+    const fallbackLista = tipoObjeto === 'contrato' ? sala.partida.mapa.contratos.filter(c => !c.recogido) : [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa].filter(c => c.activa && !c.recogido);
+    if (fallbackLista.length > 0) {
+      let closestFallback = null;
+      let minD = Infinity;
+      for (const obj of fallbackLista) {
+        const d = Math.hypot(j.x - obj.x, j.y - obj.y);
+        if (d < minD) {
+          minD = d;
+          closestFallback = obj;
+        }
+      }
+      objetivo = closestFallback;
+      mejorDistancia = minD;
+    }
+  }
+
+  if (!objetivo) {
+    j._botTargetId = null;
+    return { targetX: MAP_SIZE / 2, targetY: MAP_SIZE / 2, mejorDistancia: Infinity, objetivo: null };
+  }
+
+  const finalItemId = objetivo.id || (objetivo.x + '_' + objetivo.y);
+  j._botTargetId = finalItemId;
+
+  // Clear line of sight shortcut: move directly toward target without waypoint detour if unobstructed
+  if (lineaLibreDeParedes(mapaParedes, j.x, j.y, objetivo.x, objetivo.y)) {
+    return { targetX: objetivo.x, targetY: objetivo.y, mejorDistancia, objetivo };
+  }
+
+  // Sticky Corner Waypoint Lock check
+  if (j._stickyCorner && j._stickyCornerUntil && ahora < j._stickyCornerUntil) {
+    if (Math.hypot(j.x - j._stickyCorner.x, j.y - j._stickyCorner.y) > 20) {
+      return { targetX: j._stickyCorner.x, targetY: j._stickyCorner.y, mejorDistancia, objetivo };
+    } else {
+      j._stickyCorner = null;
+      j._stickyCornerUntil = 0;
+    }
+  }
+
+  let blockingWall = null;
+  const pad = 46;
+  for (const p of mapaParedes) {
+    const paddedRect = { x: p.x - pad, y: p.y - pad, w: p.w + pad * 2, h: p.h + pad * 2 };
+    if (getLineRectIntersection(j.x, j.y, objetivo.x, objetivo.y, paddedRect)) {
+      blockingWall = p;
+      break;
+    }
+  }
+
+  if (blockingWall && confDif.id !== 'facil') {
+    const corners = [
+      { x: blockingWall.x - pad, y: blockingWall.y - pad },
+      { x: blockingWall.x + blockingWall.w + pad, y: blockingWall.y - pad },
+      { x: blockingWall.x - pad, y: blockingWall.y + blockingWall.h + pad },
+      { x: blockingWall.x + blockingWall.w + pad, y: blockingWall.y + blockingWall.h + pad }
+    ];
+
+    let bestCorner = null;
+    let minPath = Infinity;
+    for (const corner of corners) {
+      let insideWall = false;
+      for (const p of mapaParedes) {
+        if (corner.x >= p.x && corner.x <= p.x + p.w && corner.y >= p.y && corner.y <= p.y + p.h) {
+          insideWall = true;
+          break;
+        }
+      }
+      if (!insideWall && lineaLibreDeParedes(mapaParedes, j.x, j.y, corner.x, corner.y)) {
+        const pathDist = Math.hypot(j.x - corner.x, j.y - corner.y) + Math.hypot(corner.x - objetivo.x, corner.y - objetivo.y);
+        if (pathDist < minPath) {
+          minPath = pathDist;
+          bestCorner = corner;
+        }
+      }
+    }
+
+    if (bestCorner) {
+      if (Math.hypot(j.x - bestCorner.x, j.y - bestCorner.y) < 25) {
+        return { targetX: objetivo.x, targetY: objetivo.y, mejorDistancia, objetivo };
+      }
+      j._stickyCorner = bestCorner;
+      j._stickyCornerUntil = ahora + 1200;
+      return { targetX: bestCorner.x, targetY: bestCorner.y, mejorDistancia, objetivo };
+    }
+  }
+
+  return { targetX: objetivo.x, targetY: objetivo.y, mejorDistancia, objetivo };
+}
+
 function decidirDireccionBot(sala, j) {
   const confDif = dificultadDeSala(sala);
-  const { objetivo, mejorDistancia } = buscarObjetivoBot(sala, j, confDif, 'contrato');
+  const ahora = Date.now();
+  const { targetX, targetY, objetivo } = buscarObjetivoConWaypoints(sala, j, confDif, 'contrato');
 
   let angulo;
-  if (objetivo && mejorDistancia > 0) {
-    angulo = Math.atan2(objetivo.y - j.y, objetivo.x - j.x);
-    angulo += (Math.random() - 0.5) * confDif.ruido * 2;
+  if (targetX !== null && targetY !== null) {
+    angulo = Math.atan2(targetY - j.y, targetX - j.x);
+    // Remove noise in open space to prevent jittering/vibration
+    const conLineOfSight = lineaLibreDeParedes(sala.partida.mapa.paredes || [], j.x, j.y, targetX, targetY);
+    if (!conLineOfSight) {
+      angulo += (Math.random() - 0.5) * confDif.ruido * 2;
+    }
   } else {
     angulo = Math.random() * Math.PI * 2;
   }
 
-  const sensor = 14 + 15 + Math.max(1, VELOCIDAD_BASE) * 2; // radio + margen 15px
-  const pruebaDireccion = (a) => {
-    const dx = Math.cos(a), dy = Math.sin(a);
-    const rx = j.x + dx * sensor, ry = j.y + dy * sensor;
-    const rrect = { x: rx - 12, y: ry - 12, w: 24, h: 24 };
-    for (const pared of sala.partida.mapa.paredes) {
-      if (colisionRect(rrect, pared)) return false;
-    }
-    // bordes del mapa
-    if (rx < 10 || rx > MAP_SIZE - 10 || ry < 10 || ry > MAP_SIZE - 10) return false;
-    return true;
-  };
+  // Failsafe unstick timer: rolling 500ms displacement check (< 15px)
+  if (!j._posHistory) j._posHistory = [];
+  j._posHistory.push({ x: j.x, y: j.y, t: ahora });
+  j._posHistory = j._posHistory.filter(p => ahora - p.t <= 500);
 
-  let dirX = Math.cos(angulo), dirY = Math.sin(angulo);
-  if (!pruebaDireccion(angulo)) {
-    for (const deg of ANGULOS_ESCAPE) {
-      const a = angulo + (deg * Math.PI / 180);
-      if (pruebaDireccion(a)) { dirX = Math.cos(a); dirY = Math.sin(a); break; }
-    }
-    // si ninguno sirve, buscar cualquiera de 360°
-    if (dirX === Math.cos(angulo) && dirY === Math.sin(angulo) && !pruebaDireccion(angulo)) {
-      for (let k = 0; k < 12; k++) {
-        const a = angulo + (k * 30 * Math.PI / 180);
-        if (pruebaDireccion(a)) { dirX = Math.cos(a); dirY = Math.sin(a); break; }
-      }
+  if (j._posHistory.length >= 2) {
+    const pStart = j._posHistory[0];
+    const pEnd = j._posHistory[j._posHistory.length - 1];
+    const disp = Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
+    if (disp < 15 && objetivo) {
+      const itemId = objetivo.id || (objetivo.x + '_' + objetivo.y);
+      if (!j._botBlacklist) j._botBlacklist = new Map();
+      j._botBlacklist.set(itemId, ahora + 6000);
+      j._botTargetId = null;
+      j._stickyCorner = null;
+      j._posHistory = [];
     }
   }
 
-  const norm = Math.hypot(dirX, dirY) || 1;
-  j.dirX = dirX / norm;
-  j.dirY = dirY / norm;
+  const norm = Math.hypot(Math.cos(angulo), Math.sin(angulo)) || 1;
+  j.dirX = Math.cos(angulo) / norm;
+  j.dirY = Math.sin(angulo) / norm;
   j.cambiarDir = confDif.reaccion + Math.floor(Math.random() * 20);
 }
 
@@ -644,11 +1113,32 @@ function iniciarLoopJuego(codigo) {
     const mapaDin = sala.partida.mapa;
     const ahora = Date.now();
 
-    // Spawn dinámico de contratos (máximo CONTRATOS_MAX)
+    // Spawn dinámico de contratos y garantía de mínimo 6-8 ítems activos
+    const contratosActivosCount = mapaDin.contratos.filter(c => !c.recogido).length;
+    const cofresActivosCount = [...mapaDin.cofres, ...mapaDin.cofresSorpresa].filter(c => c.activa && !c.recogido).length;
+    const totalItemsActivos = contratosActivosCount + cofresActivosCount;
+
+    if (totalItemsActivos < 7 && ahora - (sala.partida.ultimoSpawnForzado || 0) > 1000) {
+      sala.partida.ultimoSpawnForzado = ahora;
+      const pos = buscarPosicionLibreParaEntidad(mapaDin, 0, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
+      if (pos) {
+        const esCofreNuevo = Math.random() < 0.25;
+        if (esCofreNuevo) {
+          const nuevoCofre = { id: 'kMin_' + ahora + '_' + Math.floor(Math.random() * 1000), x: pos.x, y: pos.y, activa: true, recogido: false, reaparicion: 0, tipo: 'normal', sorpresa: false, trampa: TIPOS_TRAMPA[Math.floor(Math.random() * TIPOS_TRAMPA.length)] };
+          mapaDin.cofres.push(nuevoCofre);
+          io.to(codigo).emit('cofreCreado', { cofreId: nuevoCofre.id, x: pos.x, y: pos.y });
+        } else {
+          const contratoNuevo = { id: 'cMin_' + ahora + '_' + Math.floor(Math.random() * 1000), x: pos.x, y: pos.y, recogido: false };
+          mapaDin.contratos.push(contratoNuevo);
+          io.to(codigo).emit('contratoCreado', { contratoId: contratoNuevo.id, x: pos.x, y: pos.y });
+        }
+      }
+    }
+
     if (mapaDin.contratos.filter(c => !c.recogido).length < CONTRATOS_MAX &&
       ahora - sala.partida.ultimoSpawnContrato > sala.partida.intervaloSpawnContrato) {
       sala.partida.ultimoSpawnContrato = ahora;
-      sala.partida.intervaloSpawnContrato = Math.max(4000, sala.partida.intervaloSpawnContrato - 500);
+      sala.partida.intervaloSpawnContrato = Math.max(3000, sala.partida.intervaloSpawnContrato - 500);
       const pos = buscarPosicionLibreParaEntidad(mapaDin, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
       if (pos) {
         const contratoNuevo = { id: 'cDyn_' + ahora + '_' + Math.floor(Math.random() * 1000), x: pos.x, y: pos.y, recogido: false };
@@ -657,10 +1147,10 @@ function iniciarLoopJuego(codigo) {
       }
     }
 
-    // Respawn de contratos recogidos (2s, libres de muros, jugadores >=180px y objetos >=65px)
+    // Respawn inmediato de contratos recogidos en posición libre lejos de edificios y jugadores
     (mapaDin.contratos || []).forEach(c => {
       if (c.recogido && c.reaparicion && ahora > c.reaparicion) {
-        const pos = buscarPosicionLibreParaEntidad(mapaDin, RADIO_MIN_JUGADOR_JUGADORES, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
+        const pos = buscarPosicionLibreParaEntidad(mapaDin, 0, RADIO_MIN_OBJETOS_RESPAWN, sala.jugadores || [], 300);
         if (pos) {
           c.x = pos.x; c.y = pos.y; c.recogido = false; c.reaparicion = 0;
           io.to(codigo).emit('contratoCreado', { contratoId: c.id, x: pos.x, y: pos.y });
@@ -724,6 +1214,30 @@ function iniciarLoopJuego(codigo) {
       if (j.isTrapped) return;
       if (j.efectoCongelado) return;
 
+      // Uso inteligente de habilidades según dificultad (Fácil raramente, Medio a veces, Difícil estratégico, Extremo máximo)
+      if (j.habilidad && !j.habilidadGastada && !j.habilidadActiva) {
+        if (!j._ultimoUsoHab) j._ultimoUsoHab = ahora;
+        if (ahora - j._ultimoUsoHab > (confDif.delayHabilidad || 2000)) {
+          j._ultimoUsoHab = ahora;
+          let activar = false;
+          if (confDif.id === 'extremo') {
+            activar = true; // Nunca idles, uso máximo inteligente
+          } else if (confDif.id === 'dificil') {
+            activar = Math.random() < 0.85; // Estratégico
+          } else if (confDif.id === 'medio') {
+            activar = Math.random() < 0.45; // Básico
+          } else if (confDif.id === 'facil') {
+            activar = Math.random() < 0.10; // Raramente
+          }
+          if (activar) {
+            j.habilidadGastada = true;
+            j.habilidadActiva = true;
+            j.habilidadFin = ahora + (j.habilidad.dur || 5000);
+            io.to(codigo).emit('habilidadActivada', { jugadorId: j.id, habilidad: j.habilidad.id });
+          }
+        }
+      }
+
       // ----- Anti-atasco: si no avanza mas de 0.8s, recalcula angulo de rodeo o cambia de objetivo -----
       if (!j._ultimoCheck) j._ultimoCheck = ahora;
       if (ahora - j._ultimoCheck >= ANTI_STUCK_MS) {
@@ -749,34 +1263,30 @@ function iniciarLoopJuego(codigo) {
       let vel = VELOCIDAD_BASE;
       if (j.habilidadActiva && j.habilidad.id === 'sprint') vel *= 1.65;
       if (j.efectoCemento) vel *= 0.5;
-      let nx = j.x + j.dirX * vel;
-      let ny = j.y + j.dirY * vel;
-      const rect = { x: nx - 14, y: ny - 14, w: 28, h: 28 };
-      let col = false;
-      if (!(j.habilidadActiva && j.habilidad.id === 'plano')) {
-        for (const pared of mapaDin.paredes) {
-          if (colisionRect(rect, { x: pared.x - 2, y: pared.y - 2, w: pared.w + 4, h: pared.h + 4 })) { col = true; break; }
-        }
-      }
-      if (!col && nx >= 10 && nx <= MAP_SIZE - 10 && ny >= 10 && ny <= MAP_SIZE - 10) {
-        j.x = nx;
-        j.y = ny;
-      } else {
-        j.cambiarDir = 0;
-        decidirDireccionBot(sala, j);
-        const nx2 = j.x + j.dirX * vel;
-        const ny2 = j.y + j.dirY * vel;
-        const rect2 = { x: nx2 - 14, y: ny2 - 14, w: 28, h: 28 };
-        let col2 = false;
-        if (!(j.habilidadActiva && j.habilidad.id === 'plano')) {
-          for (const pared of mapaDin.paredes) {
-            if (colisionRect(rect2, { x: pared.x - 2, y: pared.y - 2, w: pared.w + 4, h: pared.h + 4 })) { col2 = true; break; }
+      let velX = j.dirX * vel;
+      let velY = j.dirY * vel;
+
+      // Soft Bot-to-Bot Separation Force (within 55px)
+      let sepX = 0, sepY = 0;
+      for (const other of sala.jugadores) {
+        if (other.id === j.id) continue;
+        const dx = j.x - other.x;
+        const dy = j.y - other.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0 && dist < 55) {
+          const force = (55 - dist) / 55;
+          sepX += (dx / dist) * force * 1.8;
+          sepY += (dy / dist) * force * 1.8;
+          // Soft circle overlap resolution (min dist = playerRadius * 2 = 28px)
+          if (dist < 28) {
+            const overlap = 28 - dist;
+            sepX += (dx / dist) * overlap * 0.5;
+            sepY += (dy / dist) * overlap * 0.5;
           }
         }
-        if (!col2 && nx2 >= 10 && nx2 <= MAP_SIZE - 10 && ny2 >= 10 && ny2 <= MAP_SIZE - 10) {
-          j.x = nx2; j.y = ny2;
-        }
       }
+
+      resolverColisionMovimiento(j, mapaDin.paredes, velX + sepX, velY + sepY);
 
       // Ir por cofres (Medio+)
       if (confDif.id !== 'facil') {
