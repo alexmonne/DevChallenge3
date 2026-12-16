@@ -5,6 +5,18 @@ let personajeSeleccionado = null;
 let salaActual = null;
 let soyHost = false;
 let modoBots = false;
+let botLobbyPlayer = { id: null, nombre: '', ready: false };
+let salaEstadoLobby = null;
+
+function guardarDatosSesion() {
+  try {
+    if (nombreJugador) sessionStorage.setItem('habitaliaNombreJugador', nombreJugador);
+    if (salaActual) sessionStorage.setItem('habitaliaSalaActual', salaActual);
+    if (socket && socket.id) sessionStorage.setItem('habitaliaJugadorId', socket.id);
+  } catch (e) {}
+}
+
+socket.on('connect', guardarDatosSesion);
 let estadoJuegoActual = {};
 let mapaActual = null;
 let canvas, ctx, minimapa, mCtx;
@@ -28,6 +40,90 @@ const TODAS_HABILIDADES_DISPONIBLES = [
 ];
 let ruletaAnimando = false;
 let ultimaHabilidadIdConocida = null;
+
+const RESCATE_FANTASMA_MS = 7000;
+const COSTE_RESCATE_FANTASMA = 5;
+const MAP_SIZE_CLIENTE = 2400;
+const HITBOX_JUGADOR_CLIENTE = 24;
+let rescateDeadlineLocal = 0;
+let rescateJugadorId = null;
+let fantasmaActivaAnterior = false;
+
+function hitboxJugadorCliente(x, y) {
+  return {
+    x: x - HITBOX_JUGADOR_CLIENTE / 2,
+    y: y - HITBOX_JUGADOR_CLIENTE / 2,
+    w: HITBOX_JUGADOR_CLIENTE,
+    h: HITBOX_JUGADOR_CLIENTE
+  };
+}
+
+function solapaRectCliente(r1, r2) {
+  return r1.x < r2.x + r2.w && r1.x + r1.w > r2.x && r1.y < r2.y + r2.h && r1.y + r1.h > r2.y;
+}
+
+function estaDentroDeEdificio(jugador, mapa) {
+  if (!jugador || !mapa || !Array.isArray(mapa.paredes)) return false;
+  const rect = hitboxJugadorCliente(jugador.x, jugador.y);
+  return mapa.paredes.some(pared => solapaRectCliente(rect, pared));
+}
+
+function puntoLibreJugadorCliente(x, y, mapa) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x < HITBOX_JUGADOR_CLIENTE / 2 || x > MAP_SIZE_CLIENTE - HITBOX_JUGADOR_CLIENTE / 2) return false;
+  if (y < HITBOX_JUGADOR_CLIENTE / 2 || y > MAP_SIZE_CLIENTE - HITBOX_JUGADOR_CLIENTE / 2) return false;
+  const rect = hitboxJugadorCliente(x, y);
+  return !(mapa.paredes || []).some(pared => solapaRectCliente(rect, pared));
+}
+
+function liberarDeEdificio(jugador, mapa) {
+  if (!jugador || !mapa) return;
+  const inicioX = Number.isFinite(jugador.x) ? jugador.x : MAP_SIZE_CLIENTE / 2;
+  const inicioY = Number.isFinite(jugador.y) ? jugador.y : MAP_SIZE_CLIENTE / 2;
+
+  if (puntoLibreJugadorCliente(inicioX, inicioY, mapa)) {
+    jugador.isTrapped = false;
+    jugador.trappedUntil = 0;
+    return;
+  }
+
+  const paso = 8;
+  const radioMax = Math.ceil(Math.hypot(MAP_SIZE_CLIENTE, MAP_SIZE_CLIENTE));
+  for (let radio = paso; radio <= radioMax; radio += paso) {
+    const pasos = Math.max(12, Math.ceil((2 * Math.PI * radio) / paso));
+    const desfase = radio % (2 * paso) === 0 ? Math.PI / pasos : 0;
+    for (let i = 0; i < pasos; i++) {
+      const angulo = (i / pasos) * Math.PI * 2 + desfase;
+      const x = inicioX + Math.cos(angulo) * radio;
+      const y = inicioY + Math.sin(angulo) * radio;
+      if (puntoLibreJugadorCliente(x, y, mapa)) {
+        jugador.x = x;
+        jugador.y = y;
+        jugador.isTrapped = false;
+        jugador.trappedUntil = 0;
+        return;
+      }
+    }
+  }
+
+  const spawns = Array.isArray(mapa.spawns) ? mapa.spawns : [];
+  let mejorSpawn = null;
+  let mejorDistancia = Infinity;
+  for (const spawn of spawns) {
+    if (!puntoLibreJugadorCliente(spawn.x, spawn.y, mapa)) continue;
+    const d = Math.hypot(spawn.x - inicioX, spawn.y - inicioY);
+    if (d < mejorDistancia) {
+      mejorDistancia = d;
+      mejorSpawn = spawn;
+    }
+  }
+  if (mejorSpawn) {
+    jugador.x = mejorSpawn.x;
+    jugador.y = mejorSpawn.y;
+  }
+  jugador.isTrapped = false;
+  jugador.trappedUntil = 0;
+}
 
 function iniciarRuletaHabilidad(habilidadRealId) {
   ruletaAnimando = true;
@@ -142,9 +238,17 @@ function mostrarView(nombre) {
 }
 
 function resetEstadoClienteSala() {
-  salaActual = null; soyHost = false; modoBots = false; listo = false;
+  salaActual = null; soyHost = false; modoBots = false;
+  botLobbyPlayer = { id: null, nombre: '', ready: false };
+  salaEstadoLobby = null;
   personajeSeleccionado = null; estadoJuegoActual = {}; mapaActual = null;
   pendingJoin = null; ruletaAnimando = false; ultimaHabilidadIdConocida = null;
+  rescateDeadlineLocal = 0; rescateJugadorId = null; fantasmaActivaAnterior = false;
+  ocultarModalRescate();
+  try {
+    sessionStorage.removeItem('habitaliaSalaActual');
+    sessionStorage.removeItem('habitaliaJugadorId');
+  } catch (e) {}
   
   const slotHud = document.getElementById('hud-habilidad-slot');
   if (slotHud) slotHud.innerHTML = '<span id="hud-habilidad" class="hud-valor">—</span>';
@@ -176,8 +280,7 @@ function resetEstadoClienteSala() {
   const otorgadaEl = document.getElementById('cofre-habilidad-otorgada');
   if (otorgadaEl) { otorgadaEl.textContent = ''; otorgadaEl.classList.remove('visible'); }
 
-  const btnListo = document.getElementById('btn-listo-lobby');
-  if (btnListo) { btnListo.textContent = 'NO LISTO'; btnListo.className = 'btn btn-outline'; }
+  actualizarEstadoBotonListo();
   const codigoDisplay = document.getElementById('display-codigo-sala');
   if (codigoDisplay) codigoDisplay.textContent = '';
   const grid = document.getElementById('jugadores-grid');
@@ -247,7 +350,7 @@ function iniciarTransicionUnion(codigo) {
 }
 
 // SISTEMA DE AUDIO: se desbloquea con el primer clic en cualquier parte de la pantalla
-let volumenActivado = localStorage.getItem('habitaliaVolumen') !== '0';
+let volumenActivado = sessionStorage.getItem('habitaliaVolumen') !== '0';
 let audioDesbloqueado = false;
 let audioCtx = null;
 let musicInterval = null;
@@ -335,7 +438,7 @@ if (btnVolumen) {
     e.stopPropagation();
     desbloquearAudio();
     volumenActivado = !volumenActivado;
-    localStorage.setItem('habitaliaVolumen', volumenActivado ? '1' : '0');
+    sessionStorage.setItem('habitaliaVolumen', volumenActivado ? '1' : '0');
     actualizarIconoVolumen();
   });
 }
@@ -370,6 +473,7 @@ btnJugarOnline.addEventListener('click', () => {
   if (!nombre) { mostrarErrorNombre(); return; }
   ocultarErrorNombre();
   nombreJugador = nombre;
+  guardarDatosSesion();
   resetEstadoClienteSala();
   if (inputCodigo) inputCodigo.value = '';
   ocultarErrorOnline();
@@ -381,6 +485,7 @@ btnJugarBots.addEventListener('click', () => {
   if (!nombre) { mostrarErrorNombre(); return; }
   ocultarErrorNombre();
   nombreJugador = nombre;
+  guardarDatosSesion();
   resetEstadoClienteSala();
   modoBots = true;
   socket.emit('crearSala', { nombre: nombreJugador, max: 10, dificultad: selectDificultadLobby?.value || 'medio', modoBots: true });
@@ -424,6 +529,7 @@ btnUnirseSala.onclick = () => {
 
 socket.on('salaCreada', ({ codigo, jugador, modoBots: esBots }) => {
   salaActual = codigo;
+  guardarDatosSesion();
   soyHost = true;
   modoBots = !!esBots;
   personajeSeleccionado = jugador.personaje ? PERSONAJES.find(p => p.nombre === jugador.personaje) : null;
@@ -434,6 +540,7 @@ socket.on('salaCreada', ({ codigo, jugador, modoBots: esBots }) => {
 
 function aplicarSalaUnida({ codigo, jugador }) {
   salaActual = codigo;
+  guardarDatosSesion();
   soyHost = false;
   modoBots = false;
   personajeSeleccionado = jugador.personaje ? PERSONAJES.find(p => p.nombre === jugador.personaje) : null;
@@ -511,9 +618,13 @@ function actualizarTarjetaLocalLobby() {
   const grid = document.getElementById('jugadores-grid');
   if (!grid) return;
   const cards = grid.querySelectorAll('.jugador-card');
+  const isReady = obtenerIsReadyLobby(salaEstadoLobby);
   cards.forEach(card => {
     const nombreEl = card.querySelector('.nombre-jugador');
-    if (nombreEl && nombreEl.textContent.trim() === nombreJugador) {
+    const esLocal = card.dataset.jugadorId
+      ? card.dataset.jugadorId === socket.id
+      : (nombreEl && nombreEl.textContent.trim() === nombreJugador);
+    if (esLocal) {
       const av = card.querySelector('.avatar-jugador');
       const rolEl = card.querySelector('.personaje-jugador');
       const estadoEl = card.querySelector('.estado-listado');
@@ -529,7 +640,11 @@ function actualizarTarjetaLocalLobby() {
       } else {
         if (av) av.textContent = personajeSeleccionado.avatar;
         if (rolEl) { rolEl.textContent = personajeSeleccionado.rol; rolEl.style.color = ''; rolEl.style.fontWeight = ''; }
-        if (estadoEl) { estadoEl.style.color = ''; }
+        if (estadoEl) {
+          estadoEl.textContent = isReady ? '✅ Listo' : '❌ Esperando';
+          estadoEl.className = `estado-listado ${isReady ? 'listo' : 'no-listado'}`;
+          estadoEl.style.color = '';
+        }
       }
     }
   });
@@ -539,7 +654,7 @@ function renderizarCarruselLobby() {
   mostrarPanelDificultadLobby();
   const tieneSeleccion = !!personajeSeleccionado;
   PERSONAJES.forEach((p, i) => {
-    const ocupado = window.estadoJugadoresLobby && window.estadoJugadoresLobby.some(j => j.personaje === p.nombre && j.nombre !== nombreJugador);
+    const ocupado = window.estadoJugadoresLobby && window.estadoJugadoresLobby.some(j => j.personaje === p.nombre && j.id !== socket.id);
     const esSeleccionado = tieneSeleccion && i === indiceCarruselLobby;
     const card = document.createElement('div');
     card.className = `personaje-card ${esSeleccionado ? 'selected' : ''} ${ocupado ? 'locked' : ''}`;
@@ -606,46 +721,53 @@ function actualizarAvisoMinJugadoresOnline(sala) {
 }
 
 socket.on('actualizarLobby', (sala) => {
+  salaEstadoLobby = sala;
   window.estadoJugadoresLobby = sala.jugadores;
   modoBots = !!sala.modoBots;
   mostrarPanelDificultadLobby();
 
-  const yo = sala.jugadores.find(j => j.nombre === nombreJugador);
+  const jugadores = sala.jugadores || [];
+  const yo = jugadores.find(j => j.id === socket.id);
+  if (modoBots) {
+    const yoBots = yo || jugadores.find(j => !j.bot && j.nombre === nombreJugador);
+    if (yoBots) {
+      botLobbyPlayer = {
+        ...botLobbyPlayer,
+        ...yoBots,
+        ready: Boolean(yoBots.ready)
+      };
+    }
+  }
   if (yo) {
     personajeSeleccionado = yo.personaje ? PERSONAJES.find(p => p.nombre === yo.personaje) : null;
     indiceCarruselLobby = personajeSeleccionado ? Math.max(0, PERSONAJES.findIndex(p => p.nombre === personajeSeleccionado.nombre)) : 0;
   }
 
+  const isReady = obtenerIsReadyLobby(sala);
   const grid = document.getElementById('jugadores-grid');
   grid.innerHTML = '';
   const codigoDisplay = document.getElementById('display-codigo-sala');
   const codigoBox = document.querySelector('.codigo-sala-display');
   if (codigoDisplay) codigoDisplay.textContent = sala.codigo || '';
   if (codigoBox) codigoBox.style.display = modoBots ? 'none' : 'flex';
-  sala.jugadores.forEach(j => {
+  jugadores.forEach(j => {
     const card = document.createElement('div');
     card.className = `jugador-card ${j.host ? 'host' : ''}`;
-    const estado = j.listo ? 'listo' : 'no-listado';
-    const icono = j.listo ? '✅' : '❌';
+    card.dataset.jugadorId = j.id;
+    const esLocal = j.id === socket.id;
+    const listoJugador = esLocal ? isReady : Boolean(j.ready);
+    const estado = listoJugador ? 'listo' : 'no-listado';
+    const icono = listoJugador ? '✅' : '❌';
     card.innerHTML = `
       <span class="avatar-jugador">${j.avatar || '❓'}</span>
       <div class="nombre-jugador">${j.nombre}</div>
       <div class="personaje-jugador">${j.rol || 'Sin personaje elegido'}</div>
-      <div class="estado-listado ${estado}">${icono} ${j.listo ? 'Listo' : 'Esperando'}</div>
+      <div class="estado-listado ${estado}">${icono} ${listoJugador ? 'Listo' : 'Esperando'}</div>
     `;
     grid.appendChild(card);
   });
-  const btnIniciar = document.getElementById('btn-iniciar-partida-host');
-  if (btnIniciar) {
-    if (modoBots) {
-      btnIniciar.disabled = !soyHost || sala.jugadores.some(j => !j.listo && !j.bot);
-    } else {
-      const humanos = sala.jugadores.filter(j => !j.bot);
-      const todosListos = humanos.every(j => j.personaje && j.listo);
-      btnIniciar.disabled = !soyHost || humanos.length < 2 || !todosListos;
-    }
-  }
-  actualizarEstadoBotonListo();
+  actualizarEstadoBotonListo(sala);
+  actualizarBotonIniciarLobby(sala);
   actualizarAvisoMinJugadoresOnline(sala);
 });
 
@@ -695,22 +817,50 @@ document.getElementById('carousel-lobby-next').onclick = () => {
 };
 
 const btnListo = document.getElementById('btn-listo-lobby');
-let listo = false;
 let personajeSeleccionadoAnterior = null;
 
 function personajeEstaOcupado(nombre) {
   if (!nombre) return false;
-  return window.estadoJugadoresLobby && window.estadoJugadoresLobby.some(j => j.personaje === nombre && j.nombre !== nombreJugador);
+  return window.estadoJugadoresLobby && window.estadoJugadoresLobby.some(j => j.personaje === nombre && j.id !== socket.id);
 }
 
-function actualizarEstadoBotonListo() {
+function obtenerIsReadyLobby(sala) {
+  if (modoBots) return Boolean(botLobbyPlayer && botLobbyPlayer.ready);
+  const jugadores = (sala && sala.jugadores) || [];
+  const yo = jugadores.find(j => j.id === socket.id);
+  return Boolean(yo?.ready);
+}
+
+function actualizarBotonIniciarLobby(sala) {
+  const btnIniciar = document.getElementById('btn-iniciar-partida-host');
+  if (!btnIniciar) return;
+  const salaActualLobby = sala || salaEstadoLobby;
+  if (!salaActualLobby) {
+    btnIniciar.disabled = true;
+    return;
+  }
+  const isReady = obtenerIsReadyLobby(salaActualLobby);
+  if (salaActualLobby.modoBots) {
+    btnIniciar.disabled = !soyHost || !isReady;
+    return;
+  }
+  const humanos = (salaActualLobby.jugadores || []).filter(j => !j.bot);
+  const todosListos = humanos.length >= 2 && humanos.every(j => Boolean(j.ready));
+  btnIniciar.disabled = !soyHost || humanos.length < 2 || !todosListos || !isReady;
+}
+
+function actualizarEstadoBotonListo(sala) {
   const btn = document.getElementById('btn-listo-lobby');
   const elAviso = document.getElementById('toast-personaje-ocupado');
+  const isReady = obtenerIsReadyLobby(sala !== undefined ? sala : salaEstadoLobby);
   const sinPersonaje = !personajeSeleccionado;
   const ocupado = personajeSeleccionado && personajeEstaOcupado(personajeSeleccionado.nombre);
   if (btn) {
-    if (sinPersonaje || ocupado) { btn.disabled = true; btn.classList.add('btn-disabled-ocupado'); }
-    else { btn.disabled = false; btn.classList.remove('btn-disabled-ocupado'); }
+    btn.textContent = isReady ? '❌ NO LISTO' : '✅ LISTO';
+    btn.className = `btn ${isReady ? 'btn-outline' : 'btn-primary'} lobby-action-btn`;
+    const bloqueado = sinPersonaje || ocupado;
+    btn.disabled = bloqueado;
+    btn.classList.toggle('btn-disabled-ocupado', !!bloqueado);
   }
   if (elAviso) {
     if (ocupado) {
@@ -724,19 +874,41 @@ function actualizarEstadoBotonListo() {
   }
 }
 
+function aplicarReadyLocalLobby(ready) {
+  const valor = Boolean(ready);
+  if (modoBots) botLobbyPlayer.ready = valor;
+  if (salaEstadoLobby && Array.isArray(salaEstadoLobby.jugadores)) {
+    const yo = salaEstadoLobby.jugadores.find(j => j.id === socket.id);
+    if (yo) yo.ready = valor;
+  }
+  if (Array.isArray(window.estadoJugadoresLobby)) {
+    const yo = window.estadoJugadoresLobby.find(j => j.id === socket.id);
+    if (yo) yo.ready = valor;
+  }
+  actualizarEstadoBotonListo(salaEstadoLobby);
+  actualizarBotonIniciarLobby(salaEstadoLobby);
+  actualizarTarjetaLocalLobby();
+}
+
 function desmarcarListoSiCambiaPersonaje() {
-  if (!listo) return;
-  listo = false;
-  const btn = document.getElementById('btn-listo-lobby');
-  if (btn) { btn.textContent = '❌ NO LISTO'; btn.className = 'btn btn-outline'; }
-  if (salaActual) socket.emit('toggleListo', { codigo: salaActual });
+  const isReady = obtenerIsReadyLobby(salaEstadoLobby);
+  if (!isReady) return;
+  if (modoBots) {
+    botLobbyPlayer.ready = false;
+    aplicarReadyLocalLobby(false);
+  }
+  if (salaActual) socket.emit('toggleListo', { codigo: salaActual, ready: false });
 }
 
 btnListo.onclick = () => {
-  listo = !listo;
-  btnListo.textContent = listo ? '✅ LISTO' : '❌ NO LISTO';
-  btnListo.className = listo ? 'btn btn-primary' : 'btn btn-outline';
-  socket.emit('toggleListo', { codigo: salaActual });
+  const isReady = obtenerIsReadyLobby(salaEstadoLobby);
+  if (modoBots) {
+    botLobbyPlayer.ready = !isReady;
+    aplicarReadyLocalLobby(botLobbyPlayer.ready);
+    if (salaActual) socket.emit('toggleListo', { codigo: salaActual, ready: botLobbyPlayer.ready });
+  } else if (salaActual) {
+    socket.emit('toggleListo', { codigo: salaActual, ready: !isReady });
+  }
 };
 
 const btnIniciarHost = document.getElementById('btn-iniciar-partida-host');
@@ -868,7 +1040,7 @@ function iniciarRuletaCofreHabilidad(habilidadRealId, onTerminado) {
     const arr = [...TODAS_HABILIDADES_DISPONIBLES].sort(() => Math.random() - 0.5);
     items.push(...arr);
   }
-  const realObj = TODAS_HABILIDADES_DISPONIBLES.find(h => h.id === habilidadRealId) || { id: habilidadRealId, nombre: habilidadRealId, emoji: '✨' };
+  const realObj = normalizarHabilidadCofre(habilidadRealId);
   items.push(realObj);
   const targetIndex = items.length - 1;
 
@@ -904,6 +1076,37 @@ document.getElementById('btn-cofre-continuar')?.addEventListener('click', () => 
   socket.emit('continuarPartida', { codigo: salaActual });
 });
 
+function formatearHabilidad(hab) {
+  if (typeof hab === 'object' && hab !== null) {
+    return {
+      nombre: hab.nombre || hab.name || '',
+      emoji: hab.emoji || hab.icon || '✨',
+      desc: hab.desc || hab.descripcion || ''
+    };
+  }
+  return { nombre: String(hab || ''), emoji: '✨', desc: '' };
+}
+
+function formatearTextoCofreHabilidad(hab) {
+  const textoHabilidad = typeof hab === 'object' && hab !== null
+    ? `${hab.emoji || hab.icon || '✨'} ${hab.nombre || hab.name || ''}`.trim()
+    : String(hab || '✨ Habilidad');
+  return textoHabilidad || '✨ Habilidad';
+}
+
+function normalizarHabilidadCofre(hab) {
+  if (typeof hab === 'object' && hab !== null) {
+    const base = TODAS_HABILIDADES_DISPONIBLES.find(h => h.id === hab.id);
+    return {
+      id: hab.id || base?.id || '',
+      nombre: hab.nombre || hab.name || base?.nombre || '',
+      emoji: hab.emoji || hab.icon || base?.emoji || '✨'
+    };
+  }
+  return TODAS_HABILIDADES_DISPONIBLES.find(h => h.id === hab)
+    || { id: hab, nombre: String(hab || ''), emoji: '✨' };
+}
+
 socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
   cofreAbiertosIds = abiertos || [];
   const j = cofreJugadoresLista.find(x => x.id === jugadorId);
@@ -911,20 +1114,27 @@ socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
   renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds);
   if (jugadorId === socket.id) {
     iniciarRuletaCofreHabilidad(habilidad, () => {
-      const habObj = {
+      const habMap = {
         sprint: { nombre: 'Sprint de Obra', emoji: '⚡', desc: '+65% velocidad 5s' },
         casco: { nombre: 'Casco Blindado', emoji: '🛡️', desc: 'Inmune a trampas 6s' },
         iman: { nombre: 'Imán de Contratos', emoji: '🧲', desc: 'Atrae contratos 5s' },
         plano: { nombre: 'Fantasma', emoji: '👻', desc: 'Atraviesa muros 4s' },
         doble: { nombre: 'Doble Firma', emoji: '✍️', desc: 'Contratos dobles 5s' },
         dron: { nombre: 'Dron Topográfico', emoji: '📡', desc: 'Flecha hacia el Cofre Sorpresa Dorado más cercano.' }
-      }[habilidad] || { nombre: habilidad, emoji: '✨', desc: 'Habilidad especial' };
+      };
+      const habBase = typeof habilidad === 'object' && habilidad !== null
+        ? habMap[habilidad.id]
+        : habMap[habilidad];
+      const habObj = typeof habilidad === 'object' && habilidad !== null
+        ? { ...formatearHabilidad(habilidad), desc: habilidad.desc || habilidad.descripcion || (habBase?.desc || '') }
+        : (habBase || formatearHabilidad(habilidad));
 
+      const textoHabilidad = formatearTextoCofreHabilidad(habObj);
       const estadoTxt = document.getElementById('cofre-estado-texto');
-      if (estadoTxt) estadoTxt.textContent = `¡Has obtenido ${habObj.emoji} ${habObj.nombre}!`;
+      if (estadoTxt) estadoTxt.textContent = `¡Has obtenido ${textoHabilidad}!`;
       const otorgada = document.getElementById('cofre-habilidad-otorgada');
       if (otorgada) {
-        otorgada.innerHTML = `<div>¡Habilidad desbloqueada!</div><div style="font-size:1.1rem;margin-top:4px">${habObj.emoji} ${habObj.nombre}</div><div style="font-size:0.85rem;font-weight:600;margin-top:2px;opacity:0.85">${habObj.desc}</div>`;
+        otorgada.innerHTML = `<div>¡Habilidad desbloqueada!</div><div style="font-size:1.1rem;margin-top:4px">${textoHabilidad}</div><div style="font-size:0.85rem;font-weight:600;margin-top:2px;opacity:0.85">${habObj.desc || 'Habilidad especial'}</div>`;
         otorgada.classList.add('visible');
       }
     });
@@ -966,6 +1176,92 @@ function mostrarPanelJuego(mostrar) {
   if (btnJuegoPausar) btnJuegoPausar.style.display = (mostrar && modoBots) ? 'inline-block' : 'none';
   if (btnJuegoAbandonar) btnJuegoAbandonar.style.display = mostrar ? 'block' : 'none';
 }
+
+function ocultarModalRescate() {
+  const modal = document.getElementById('modal-rescate-fantasma');
+  if (!modal) return;
+  modal.classList.remove('visible');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+function liberarJugadorAtrapadoLocal(yo) {
+  if (!yo) return;
+  if (mapaActual) liberarDeEdificio(yo, mapaActual);
+  yo.isTrapped = false;
+  yo.trappedUntil = 0;
+  yo.rescateRestante = 0;
+  rescateDeadlineLocal = 0;
+  rescateJugadorId = null;
+  ocultarModalRescate();
+}
+
+function actualizarModalRescate(yo) {
+  const modal = document.getElementById('modal-rescate-fantasma');
+  if (!modal) return;
+  if (!yo || !yo.isTrapped) {
+    if (!yo || rescateJugadorId === yo.id) {
+      rescateDeadlineLocal = 0;
+      rescateJugadorId = null;
+    }
+    ocultarModalRescate();
+    return;
+  }
+
+  modal.classList.add('visible');
+  modal.setAttribute('aria-hidden', 'false');
+  modal.style.pointerEvents = 'auto';
+
+  const contratos = Number(yo.contratos) || 0;
+  const btnPagar = document.getElementById('btn-pagar-rescate');
+  if (btnPagar) {
+    btnPagar.disabled = contratos < COSTE_RESCATE_FANTASMA;
+    btnPagar.style.pointerEvents = 'auto';
+    btnPagar.textContent = 'PAGAR RESCATE (5 CONTRATOS)';
+  }
+  const info = document.getElementById('rescate-contratos-info');
+  if (info) {
+    info.textContent = contratos >= COSTE_RESCATE_FANTASMA
+      ? `Tienes ${contratos} contratos disponibles.`
+      : `Tienes ${contratos} contratos: necesitas al menos 5 para pagar el rescate.`;
+  }
+
+  if (rescateJugadorId !== yo.id || !rescateDeadlineLocal) {
+    rescateJugadorId = yo.id;
+    const restante = typeof yo.rescateRestante === 'number' && yo.rescateRestante > 0
+      ? yo.rescateRestante
+      : (yo.trappedUntil && yo.trappedUntil > Date.now() ? yo.trappedUntil - Date.now() : RESCATE_FANTASMA_MS);
+    rescateDeadlineLocal = Date.now() + Math.max(0, restante);
+  }
+  yo.trappedUntil = rescateDeadlineLocal;
+  const restanteMs = rescateDeadlineLocal - Date.now();
+  if (restanteMs <= 0) {
+    liberarJugadorAtrapadoLocal(yo);
+    return;
+  }
+  const segundos = Math.max(0, Math.ceil(restanteMs / 1000));
+  const countdown = document.getElementById('rescate-countdown');
+  if (countdown) countdown.textContent = segundos;
+  const btnEsperar = document.getElementById('btn-esperar-rescate');
+  if (btnEsperar) btnEsperar.textContent = `Esperar rescate (${segundos}s)`;
+}
+
+document.getElementById('btn-pagar-rescate')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const yo = estadoJuegoActual[socket.id];
+  if (!yo || !yo.isTrapped) return;
+  if ((Number(yo.contratos) || 0) < COSTE_RESCATE_FANTASMA) return;
+  if (modoBots) {
+    yo.contratos = Math.max(0, (Number(yo.contratos) || 0) - COSTE_RESCATE_FANTASMA);
+    yo.isTrapped = false;
+    liberarJugadorAtrapadoLocal(yo);
+    ocultarModalRescate();
+    socket.emit('pagarRescateFantasma', { codigo: salaActual });
+  } else {
+    const btnPagar = document.getElementById('btn-pagar-rescate');
+    if (btnPagar) btnPagar.disabled = true;
+    socket.emit('pagarRescateFantasma', { codigo: salaActual });
+  }
+});
 
 btnJuegoAbandonar.addEventListener('click', () => {
   socket.emit('volverMenu');
@@ -1043,6 +1339,10 @@ function actualizarHUDPosicion() {
     mapaActual = mapa;
     estadoJuegoActual = {};
     ruletaAnimando = false;
+    rescateDeadlineLocal = 0;
+    rescateJugadorId = null;
+    fantasmaActivaAnterior = false;
+    ocultarModalRescate();
     // Reset del seguimiento de posiciones para la nueva partida
     Object.keys(tiempoAlcanzadoContratos).forEach(k => delete tiempoAlcanzadoContratos[k]);
     Object.keys(contratosPreviosPorId).forEach(k => delete contratosPreviosPorId[k]);
@@ -1159,6 +1459,18 @@ function bucleJuego() {
     camara.y = yo.y - canvas.height / 2;
     camara.x = Math.max(0, Math.min(2400 - canvas.width, camara.x));
     camara.y = Math.max(0, Math.min(2400 - canvas.height, camara.y));
+  }
+
+  if (yo && modoBots) {
+    const activaFantasma = !!(yo.habilidad && yo.habilidad.id === 'plano' && yo.habilidadActiva);
+    if (fantasmaActivaAnterior && !activaFantasma && !yo.isTrapped && estaDentroDeEdificio(yo, mapaActual)) {
+      yo.isTrapped = true;
+      rescateJugadorId = yo.id;
+      rescateDeadlineLocal = Date.now() + RESCATE_FANTASMA_MS;
+      yo.trappedUntil = rescateDeadlineLocal;
+      yo.rescateRestante = RESCATE_FANTASMA_MS;
+    }
+    fantasmaActivaAnterior = activaFantasma;
   }
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1385,6 +1697,7 @@ function bucleJuego() {
   }
 
   actualizarHUDPosicion();
+  if (yo) actualizarModalRescate(yo);
 
   const escala = 150 / 2400;
   mCtx.clearRect(0, 0, 150, 150);
@@ -1453,6 +1766,23 @@ socket.on('contratoRecogido', ({ jugadorId, contratos }) => {
 socket.on('contratosPerdidos', ({ jugadorId, contratos }) => {
   const j = estadoJuegoActual[jugadorId];
   if (j) j.contratos = Math.min(20, contratos);
+});
+
+socket.on('rescateFantasmaResuelto', ({ jugadorId, x, y, contratos }) => {
+  const j = estadoJuegoActual[jugadorId];
+  if (j) {
+    j.x = x;
+    j.y = y;
+    j.contratos = Math.min(20, contratos);
+    j.isTrapped = false;
+    j.trappedUntil = 0;
+    j.rescateRestante = 0;
+  }
+  if (jugadorId === socket.id) {
+    rescateDeadlineLocal = 0;
+    rescateJugadorId = null;
+    ocultarModalRescate();
+  }
 });
 
 const TRAMPA_DATOS = {
@@ -1566,6 +1896,10 @@ setInterval(() => {
 // VISTA 7: PODIO
 socket.on('partidaFinalizada', ({ podio, sala }) => {
   cancelAnimationFrame(animFrame);
+  rescateDeadlineLocal = 0;
+  rescateJugadorId = null;
+  fantasmaActivaAnterior = false;
+  ocultarModalRescate();
   mostrarView('podium');
   mostrarPanelJuego(false);
   const contenedor = document.getElementById('podio');
@@ -1590,7 +1924,14 @@ socket.on('partidaFinalizada', ({ podio, sala }) => {
 
 document.getElementById('btn-volver-jugar').onclick = () => {
   socket.emit('volverLobby', { codigo: salaActual });
-  listo = false;
+  rescateDeadlineLocal = 0;
+  rescateJugadorId = null;
+  fantasmaActivaAnterior = false;
+  ocultarModalRescate();
+  if (estadoJuegoActual && estadoJuegoActual[socket.id]) {
+    estadoJuegoActual[socket.id].isTrapped = false;
+    estadoJuegoActual[socket.id].trappedUntil = 0;
+  }
   const slotCofre = document.getElementById('cofre-ruleta-slot');
   if (slotCofre) slotCofre.classList.remove('visible');
   const trackCofre = document.getElementById('cofre-ruleta-track');
@@ -1605,8 +1946,6 @@ document.getElementById('btn-volver-jugar').onclick = () => {
   }
   const otorgadaEl = document.getElementById('cofre-habilidad-otorgada');
   if (otorgadaEl) { otorgadaEl.textContent = ''; otorgadaEl.classList.remove('visible'); }
-  const btnListoEl = document.getElementById('btn-listo-lobby');
-  if (btnListoEl) { btnListoEl.textContent = 'NO LISTO'; btnListoEl.className = 'btn btn-outline'; }
   mostrarView('lobby');
 };
 

@@ -390,6 +390,19 @@
           <div class="aviso-quien" id="aviso-quien">Afectado: ALEX</div>
           <div class="aviso-contador" id="aviso-contador"><span id="aviso-segundos">5</span>s restantes</div>
         </div>
+        <div id="modal-rescate-fantasma" class="modal-rescate-fantasma" style="pointer-events: auto;" aria-hidden="true">
+          <div class="modal-rescate-card" role="dialog" aria-modal="true" aria-labelledby="rescate-titulo">
+            <div class="modal-rescate-icono">👻🏢</div>
+            <h3 id="rescate-titulo" class="modal-rescate-titulo">¡Has quedado atrapado!</h3>
+            <p class="modal-rescate-desc">La habilidad Fantasma terminó mientras estabas dentro de un edificio. Elige cómo salir:</p>
+            <div class="modal-rescate-opciones">
+              <button id="btn-pagar-rescate" type="button" class="btn btn-large btn-primary" style="pointer-events: auto;">PAGAR RESCATE (5 CONTRATOS)</button>
+              <button id="btn-esperar-rescate" type="button" class="btn btn-large btn-secondary modal-rescate-esperar" disabled>Esperar rescate (7s)</button>
+            </div>
+            <div id="rescate-contratos-info" class="modal-rescate-info"></div>
+            <div class="modal-rescate-nota">Si esperas, serás liberado automáticamente al llegar a 0s sin perder contratos.</div>
+          </div>
+        </div>
       </div>
       <canvas id="canvas-juego"></canvas>
     </section>

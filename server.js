@@ -133,6 +133,82 @@ function colisionRect(r1, r2) {
   return r1.x < r2.x + r2.w && r1.x + r1.w > r2.x && r1.y < r2.y + r2.h && r1.y + r1.h > r2.y;
 }
 
+const RESCATE_FANTASMA_MS = 7000;
+const COSTE_RESCATE_FANTASMA = 5;
+const HITBOX_JUGADOR = 24;
+
+function hitboxJugador(x, y) {
+  return {
+    x: x - HITBOX_JUGADOR / 2,
+    y: y - HITBOX_JUGADOR / 2,
+    w: HITBOX_JUGADOR,
+    h: HITBOX_JUGADOR
+  };
+}
+
+function estaDentroDeEdificio(jugador, mapa) {
+  if (!jugador || !mapa || !Array.isArray(mapa.paredes)) return false;
+  const rect = hitboxJugador(jugador.x, jugador.y);
+  return mapa.paredes.some(pared => colisionRect(rect, pared));
+}
+
+function puntoLibreJugador(x, y, mapa) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x < HITBOX_JUGADOR / 2 || x > MAP_SIZE - HITBOX_JUGADOR / 2) return false;
+  if (y < HITBOX_JUGADOR / 2 || y > MAP_SIZE - HITBOX_JUGADOR / 2) return false;
+  const rect = hitboxJugador(x, y);
+  return !(mapa.paredes || []).some(pared => colisionRect(rect, pared));
+}
+
+function liberarDeEdificio(jugador, mapa) {
+  if (!jugador || !mapa) return;
+  const inicioX = Number.isFinite(jugador.x) ? jugador.x : MAP_SIZE / 2;
+  const inicioY = Number.isFinite(jugador.y) ? jugador.y : MAP_SIZE / 2;
+
+  if (puntoLibreJugador(inicioX, inicioY, mapa)) {
+    jugador.isTrapped = false;
+    jugador.trappedUntil = 0;
+    return;
+  }
+
+  const paso = 8;
+  const radioMax = Math.ceil(Math.hypot(MAP_SIZE, MAP_SIZE));
+  for (let radio = paso; radio <= radioMax; radio += paso) {
+    const pasos = Math.max(12, Math.ceil((2 * Math.PI * radio) / paso));
+    const desfase = radio % (2 * paso) === 0 ? Math.PI / pasos : 0;
+    for (let i = 0; i < pasos; i++) {
+      const angulo = (i / pasos) * Math.PI * 2 + desfase;
+      const x = inicioX + Math.cos(angulo) * radio;
+      const y = inicioY + Math.sin(angulo) * radio;
+      if (puntoLibreJugador(x, y, mapa)) {
+        jugador.x = x;
+        jugador.y = y;
+        jugador.isTrapped = false;
+        jugador.trappedUntil = 0;
+        return;
+      }
+    }
+  }
+
+  const spawns = Array.isArray(mapa.spawns) ? mapa.spawns : [];
+  let mejorSpawn = null;
+  let mejorDistancia = Infinity;
+  for (const spawn of spawns) {
+    if (!puntoLibreJugador(spawn.x, spawn.y, mapa)) continue;
+    const d = Math.hypot(spawn.x - inicioX, spawn.y - inicioY);
+    if (d < mejorDistancia) {
+      mejorDistancia = d;
+      mejorSpawn = spawn;
+    }
+  }
+  if (mejorSpawn) {
+    jugador.x = mejorSpawn.x;
+    jugador.y = mejorSpawn.y;
+  }
+  jugador.isTrapped = false;
+  jugador.trappedUntil = 0;
+}
+
 // Posición libre de paredes y de otros objetos
 function posicionLibre(mapa, excluir = []) {
   const margin = 100;
@@ -457,8 +533,27 @@ function iniciarLoopJuego(codigo) {
       }
     });
 
+    // Fin de habilidad Fantasma: si la hitbox sigue dentro de un edificio, el jugador queda atrapado
+    (sala.jugadores || []).forEach(j => {
+      if (j.habilidadActiva && j.habilidadFin && ahora >= j.habilidadFin) {
+        const eraFantasma = !!(j.habilidad && j.habilidad.id === 'plano');
+        j.habilidadActiva = false;
+        if (eraFantasma && !j.isTrapped && estaDentroDeEdificio(j, mapaDin)) {
+          j.isTrapped = true;
+          j.trappedUntil = ahora + RESCATE_FANTASMA_MS;
+        }
+      }
+      if (j.isTrapped) {
+        if (!j.trappedUntil) j.trappedUntil = ahora + RESCATE_FANTASMA_MS;
+        if (ahora >= j.trappedUntil) {
+          liberarDeEdificio(j, mapaDin);
+        }
+      }
+    });
+
     (sala.jugadores || []).forEach(j => {
       if (!j.bot || sala.partida.fin) return;
+      if (j.isTrapped) return;
       if (j.efectoCongelado) return;
 
       // ----- Anti-atasco: si no avanza mas de 0.8s, recalcula angulo de rodeo o cambia de objetivo -----
@@ -569,11 +664,9 @@ function iniciarLoopJuego(codigo) {
     }
 
     if (!sala.partida.fin) {
+      const ahoraEstado = Date.now();
       io.to(codigo).emit('estadoJuego', {
         jugadores: sala.jugadores.map(j => {
-          if (j.habilidadActiva && j.habilidadFin && Date.now() >= j.habilidadFin) {
-            j.habilidadActiva = false;
-          }
           return {
             id: j.id, nombre: j.nombre, personaje: j.personaje, rol: j.rol || null,
             color: j.color, avatar: j.avatar, x: j.x, y: j.y,
@@ -582,7 +675,10 @@ function iniciarLoopJuego(codigo) {
             habilidad: j.habilidad ? { id: j.habilidad.id, nombre: j.habilidad.nombre, emoji: j.habilidad.emoji, dur: j.habilidad.dur } : null,
             habilidadActiva: !!j.habilidadActiva,
             habilidadGastada: !!j.habilidadGastada,
-            skillEndTime: j.habilidadFin || 0
+            skillEndTime: j.habilidadFin || 0,
+            isTrapped: !!j.isTrapped,
+            trappedUntil: j.trappedUntil || 0,
+            rescateRestante: j.isTrapped ? Math.max(0, (j.trappedUntil || 0) - ahoraEstado) : 0
           };
         }),
         contratos: mapaDin.contratos.map(c => ({ id: c.id, x: c.x, y: c.y, recogido: c.recogido })),
@@ -602,6 +698,8 @@ function finalizarPartida(codigo) {
     j.habilidadActiva = false;
     j.habilidadUsada = 0;
     j.habilidadGastada = false;
+    j.isTrapped = false;
+    j.trappedUntil = 0;
   });
   const jugadoresRanking = sala.jugadores
     .sort((a, b) => b.contratos - a.contratos)
@@ -686,6 +784,8 @@ function iniciarJuego(codigo) {
     j.habilidadActiva = false;
     j.habilidadUsada = 0;
     j.habilidadGastada = false;
+    j.isTrapped = false;
+    j.trappedUntil = 0;
   });
   io.to(sala.codigo).emit('comenzarJuego', {
     mapa: sala.partida.mapa, dificultad: sala.dificultad,
@@ -695,7 +795,10 @@ function iniciarJuego(codigo) {
       contratos: j.contratos, bot: j.bot,
       habilidad: j.habilidad ? { id: j.habilidad.id, nombre: j.habilidad.nombre, emoji: j.habilidad.emoji, dur: j.habilidad.dur } : null,
       habilidadActiva: !!j.habilidadActiva,
-      habilidadGastada: !!j.habilidadGastada
+      habilidadGastada: !!j.habilidadGastada,
+      isTrapped: !!j.isTrapped,
+      trappedUntil: j.trappedUntil || 0,
+      rescateRestante: 0
     }))
   });
   iniciarLoopJuego(codigo);
@@ -714,8 +817,8 @@ io.on('connection', (socket) => {
     const jugador = {
       id: socket.id, nombre, personaje: null, rol: null,
       color: null, avatar: null, habilidad: null,
-      habilidadActiva: false, habilidadUsada: 0, habilidadGastada: false, listo: false, host: true,
-      contratos: 0, x: 0, y: 0, bot: false
+      habilidadActiva: false, habilidadUsada: 0, habilidadGastada: false, ready: false, host: true,
+      contratos: 0, x: 0, y: 0, bot: false, isTrapped: false, trappedUntil: 0
     };
     salas[codigo] = {
       codigo, host: socket.id, max: parseInt(max) || 10,
@@ -736,8 +839,8 @@ io.on('connection', (socket) => {
     const jugador = {
       id: socket.id, nombre, personaje: null, rol: null,
       color: null, avatar: null, habilidad: null,
-      habilidadActiva: false, habilidadUsada: 0, habilidadGastada: false, listo: false, host: false,
-      contratos: 0, x: 0, y: 0, bot: false
+      habilidadActiva: false, habilidadUsada: 0, habilidadGastada: false, ready: false, host: false,
+      contratos: 0, x: 0, y: 0, bot: false, isTrapped: false, trappedUntil: 0
     };
     sala.jugadores.push(jugador);
     jugadorActual = jugador; salaActual = codigo;
@@ -775,12 +878,12 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('toggleListo', ({ codigo }) => {
+  socket.on('toggleListo', ({ codigo, ready }) => {
     const sala = salas[codigo];
     if (!sala) return;
     const jugador = sala.jugadores.find(j => j.id === socket.id);
     if (jugador && !jugador.bot && jugador.personaje) {
-      jugador.listo = !jugador.listo;
+      jugador.ready = typeof ready === 'boolean' ? ready : !jugador.ready;
       io.to(codigo).emit('actualizarLobby', sala);
     }
   });
@@ -795,7 +898,7 @@ io.on('connection', (socket) => {
       if (humanos.length < 2) {
         return socket.emit('errorInicioPartida', '👥 Se necesitan al menos 2 jugadores reales en la sala para iniciar la partida');
       }
-      if (humanos.some(j => !j.personaje || !j.listo)) {
+      if (humanos.some(j => !j.personaje || !j.ready)) {
         return socket.emit('errorInicioPartida', 'Todos los jugadores conectados deben tener un personaje seleccionado y estar listos para iniciar');
       }
     }
@@ -814,8 +917,8 @@ io.on('connection', (socket) => {
           id: 'bot_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
           nombre: p.rol, personaje: p.nombre, rol: p.rol || null,
           color: p.color, avatar: p.avatar, habilidad: p.habilidad || null,
-          habilidadActiva: false, habilidadUsado: 0, habilidadGastada: false, listo: true, host: false,
-          contratos: 0, x: 0, y: 0, bot: true,
+          habilidadActiva: false, habilidadUsado: 0, habilidadGastada: false, ready: true, host: false,
+          contratos: 0, x: 0, y: 0, bot: true, isTrapped: false, trappedUntil: 0,
           dirX: 0, dirY: 0, cambiarDir: 0, ultimoX: 0, ultimoY: 0, ultimoMove: 0
         });
       }
@@ -835,6 +938,7 @@ io.on('connection', (socket) => {
       const spawn = sala.partida.mapa.spawns[i % sala.partida.mapa.spawns.length];
       sala.partida.spawnsAsignados[j.id] = { x: spawn.x, y: spawn.y };
       j.x = spawn.x; j.y = spawn.y; j.contratos = 0;
+      j.isTrapped = false; j.trappedUntil = 0; j.habilidadFin = 0;
       if (j.bot) { j.ultimoX = j.x; j.ultimoY = j.y; j.ultimoMove = Date.now(); }
     });
 
@@ -869,6 +973,7 @@ io.on('connection', (socket) => {
     if (sala.partida.pausada) return;
     const jugador = sala.jugadores.find(j => j.id === socket.id);
     if (!jugador || jugador.bot) return;
+    if (jugador.isTrapped) return;
 
     let vel = VELOCIDAD_BASE;
     if (jugador.habilidadActiva && jugador.habilidad.id === 'sprint') vel *= 1.65;
@@ -923,6 +1028,23 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('pagarRescateFantasma', (data) => {
+    const codigo = (data && data.codigo) || salaActual;
+    const sala = salas[codigo];
+    if (!sala || sala.estado !== 'juego' || !sala.partida || sala.partida.fin) return;
+    const jugador = sala.jugadores.find(j => j.id === socket.id);
+    if (!jugador || jugador.bot) return;
+    if (!jugador.isTrapped || jugador.contratos < COSTE_RESCATE_FANTASMA) return;
+    jugador.contratos -= COSTE_RESCATE_FANTASMA;
+    liberarDeEdificio(jugador, sala.partida.mapa);
+    io.to(codigo).emit('rescateFantasmaResuelto', {
+      jugadorId: jugador.id,
+      x: jugador.x,
+      y: jugador.y,
+      contratos: jugador.contratos
+    });
+  });
+
   socket.on('usarHabilidad', (data) => {
     const codigo = (data && data.codigo) || Object.keys(salas).find(k => salas[k].jugadores.some(j => j.id === socket.id));
     const sala = salas[codigo];
@@ -965,9 +1087,12 @@ io.on('connection', (socket) => {
     sala.estado = 'lobby'; sala.partida = null;
     sala.jugadores = sala.jugadores.filter(j => !j.bot);
     (sala.jugadores || []).forEach(j => {
-      j.contratos = 0; j.listo = false;
+      j.ready = false;
+      j.contratos = 0;
       j.efectoCongelado = false; j.efectoCemento = false; j.efectoLuz = false;
       j.habilidadActiva = false; j.habilidadUsada = 0; j.habilidadGastada = false; j.habilidad = null;
+      j.habilidadFin = 0;
+      j.isTrapped = false; j.trappedUntil = 0;
       delete j.x; delete j.y;
     });
     io.to(codigo).emit('actualizarLobby', sala);

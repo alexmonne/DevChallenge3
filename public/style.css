@@ -1107,6 +1107,90 @@ button {
   100% { opacity: 0; transform: translateY(-10px); }
 }
 
+/* Modal de rescate tras terminar la habilidad Fantasma dentro de un edificio */
+.modal-rescate-fantasma {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(5px);
+  pointer-events: auto;
+}
+.modal-rescate-card,
+.modal-rescate-opciones .btn {
+  pointer-events: auto;
+}
+.modal-rescate-fantasma.visible {
+  display: flex;
+  animation: rescateModalEntrar 0.28s ease;
+}
+.modal-rescate-card {
+  width: min(460px, 100%);
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 28px 24px 24px;
+  box-sizing: border-box;
+  text-align: center;
+  border: 2px solid #fed7aa;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.4);
+}
+.modal-rescate-icono {
+  font-size: 2.7rem;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+.modal-rescate-titulo {
+  margin: 0 0 8px;
+  color: var(--color-primary, #1e293b);
+  font-size: 1.5rem;
+  font-weight: 900;
+  line-height: 1.15;
+}
+.modal-rescate-desc {
+  margin: 0 0 18px;
+  color: #475569;
+  font-size: 0.96rem;
+  line-height: 1.45;
+}
+.modal-rescate-opciones {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.modal-rescate-opciones .btn {
+  width: 100%;
+  margin: 0;
+}
+.modal-rescate-esperar:disabled {
+  opacity: 0.85;
+  cursor: default;
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+.modal-rescate-info {
+  margin-top: 14px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #64748b;
+  min-height: 1.2em;
+}
+.modal-rescate-nota {
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+@keyframes rescateModalEntrar {
+  0% { opacity: 0; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
 
 .podio {
   display: flex; justify-content: center; align-items: flex-end;
