@@ -893,16 +893,19 @@ button {
 
 /* HUD - 4 columnas alineadas en una fila con separadores sutiles */
 .hud {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
   background: rgba(255,255,255,0.97);
-  padding: 0.6rem 1.25rem;
+  padding: 12px 24px;
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  display: flex; align-items: center; gap: 0.25rem;
-  pointer-events: auto; max-width: 920px; margin: 0 auto; border: 1px solid rgba(0,0,0,0.06);
+  display: inline-flex; align-items: center; gap: 22px;
+  width: fit-content; max-width: 94vw;
+  pointer-events: auto; margin: 0; border: 1px solid rgba(0,0,0,0.06);
 }
-.hud-col { display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; padding: 0 0.5rem; }
+.hud-col { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 0 0.5rem; }
+.hud-col > .hud-valor { min-height: 28px; display: flex; align-items: center; }
 .hud-sep {
-  width: 1px; height: 32px; background: #cbd5e1; margin: 0 0.35rem; align-self: center; flex-shrink: 0;
+  width: 1px; height: 34px; background: #CBD5E1; margin: 0; align-self: center; flex-shrink: 0;
 }
 .hud-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--color-text-muted); font-weight: 700; line-height: 1.1; white-space: nowrap; }
 .hud-valor { font-size: 1.1rem; font-weight: 800; color: var(--color-primary); line-height: 1.2; white-space: nowrap; }
@@ -910,8 +913,10 @@ button {
 /* Bloque de habilidad del HUD y estados visuales */
 .hud-habilidad-slot-wrap {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-width: 195px;
   transition: all 0.25s ease;
 }
 .hud-habilidad-slot-wrap.hud-habilidad-gastada {
@@ -947,7 +952,7 @@ button {
   color: var(--color-primary);
 }
 .hud-valor.habilidad-apagada {
-  color: #94a3b8 !important;
+  color: #64748B !important;
   font-weight: 700;
 }
 .ruleta-brillo {
@@ -961,7 +966,7 @@ button {
 /* Indicador visual flotante sobre el canvas para la ruleta */
 .ruleta-flotante {
   position: absolute;
-  top: 90px;
+  top: 112px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 55;
@@ -976,7 +981,7 @@ button {
   gap: 8px;
   box-shadow: 0 20px 40px rgba(0,0,0,0.5);
   pointer-events: none;
-  animation: avisoEntrar 0.3s ease;
+  animation: avisoCentradoEntrar 0.3s ease;
 }
 .ruleta-flotante.visible { display: flex; }
 .ruleta-flotante-titulo { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 1.2px; color: #f59e0b; }
@@ -1014,23 +1019,32 @@ button {
 }
 
 .btn-habilidad {
-  margin-top: 0.15rem; padding: 0.3rem 0.75rem; font-size: 0.75rem; font-weight: 800;
-  text-transform: uppercase; letter-spacing: 0.4px; border-radius: 6px; border: 1px solid #cbd5e1;
+  margin-top: 0; padding: 5px 10px; font-size: 11px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.4px; border-radius: 7px; border: 1px solid #cbd5e1;
   background: #fff; color: var(--color-text-muted); cursor: pointer; transition: var(--transition);
-  white-space: nowrap; align-self: flex-start;
+  white-space: nowrap; align-self: center;
   pointer-events: auto !important;
   position: relative;
   z-index: 20;
 }
 .btn-habilidad:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); background: #fef7e8; }
-.btn-habilidad:disabled { opacity: 0.6; cursor: not-allowed; filter: grayscale(0.6); }
+.btn-habilidad:disabled {
+  background: #F1F5F9;
+  color: #94A3B8;
+  border-color: #CBD5E1;
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  filter: none;
+}
 .btn-habilidad.gastada {
-  background: #e2e8f0 !important;
-  color: #94a3b8 !important;
-  border-color: #cbd5e1 !important;
+  background: #F1F5F9 !important;
+  color: #94A3B8 !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: none !important;
   cursor: not-allowed !important;
-  opacity: 0.5 !important;
-  filter: grayscale(0.6) !important;
+  opacity: 1 !important;
+  filter: none !important;
 }
 .btn-habilidad.activa { background: #22c55e !important; color: #ffffff !important; border-color: #16a34a !important; box-shadow: 0 0 14px rgba(34, 197, 94, 0.8) !important; opacity: 1 !important; filter: none !important; }
 .btn-habilidad.listo {
@@ -1053,7 +1067,7 @@ button {
   background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);
   box-shadow: 0 6px 18px rgba(0,0,0,0.35); border: 1.5px solid rgba(255,255,255,0.25);
   pointer-events: none; text-align: center; max-width: 90vw;
-  animation: avisoEntrar 0.25s ease;
+  animation: avisoCentradoEntrar 0.25s ease;
 }
 .alerta-efecto.visible { display: flex; }
 
@@ -1117,8 +1131,8 @@ button {
   pointer-events: none;
   min-width: 260px;
 }
-.aviso-trampa.aviso-visible { display: flex; animation: avisoEntrar 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
-.aviso-trampa.aviso-oculto { animation: avisoSalir 0.3s ease forwards; }
+.aviso-trampa.aviso-visible { display: flex; animation: avisoCentradoEntrar 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.aviso-trampa.aviso-oculto { animation: avisoCentradoSalir 0.3s ease forwards; }
 .aviso-icono { font-size: 3rem; line-height: 1; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3)); }
 .aviso-titulo {
   font-size: 1.35rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.8px;
@@ -1139,6 +1153,14 @@ button {
 @keyframes avisoSalir {
   0% { opacity: 1; transform: translateY(0); }
   100% { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes avisoCentradoEntrar {
+  0% { opacity: 0; transform: translate(-50%, -10px); }
+  100% { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes avisoCentradoSalir {
+  0% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -10px); }
 }
 
 /* Modal de rescate tras terminar la habilidad Fantasma dentro de un edificio */

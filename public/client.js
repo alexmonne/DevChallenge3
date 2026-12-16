@@ -40,6 +40,30 @@ const TODAS_HABILIDADES_DISPONIBLES = [
 ];
 let ruletaAnimando = false;
 let ultimaHabilidadIdConocida = null;
+let alertaEfectoTimer = null;
+let ruletaFlotanteTimer = null;
+
+function ocultarTodosLosAvisosSuperiores() {
+  if (alertaEfectoTimer) {
+    clearTimeout(alertaEfectoTimer);
+    alertaEfectoTimer = null;
+  }
+  if (ruletaFlotanteTimer) {
+    clearTimeout(ruletaFlotanteTimer);
+    ruletaFlotanteTimer = null;
+  }
+  const alertaEl = document.getElementById('alerta-efecto');
+  if (alertaEl) {
+    alertaEl.classList.remove('visible');
+    alertaEl.style.display = 'none';
+  }
+  const flotante = document.getElementById('ruleta-flotante');
+  if (flotante) {
+    flotante.classList.remove('visible');
+    flotante.style.display = 'none';
+  }
+  ruletaAnimando = false;
+}
 
 const RESCATE_FANTASMA_MS = 7000;
 const COSTE_RESCATE_FANTASMA = 5;
@@ -126,17 +150,14 @@ function liberarDeEdificio(jugador, mapa) {
 }
 
 function iniciarRuletaHabilidad(habilidadRealId) {
+  ocultarTodosLosAvisosSuperiores();
   ruletaAnimando = true;
   const slotHud = document.getElementById('hud-habilidad-slot');
   const btnHabEl = document.getElementById('btn-habilidad');
   const flotante = document.getElementById('ruleta-flotante');
   const flotanteTrack = document.getElementById('ruleta-flotante-track');
 
-  if (btnHabEl) {
-    btnHabEl.disabled = true;
-    btnHabEl.textContent = '...';
-    btnHabEl.className = 'btn-habilidad';
-  }
+  aplicarEstadoSinHabilidad();
 
   const items = [];
   for (let i = 0; i < 4; i++) {
@@ -171,6 +192,7 @@ function iniciarRuletaHabilidad(habilidadRealId) {
       div.innerHTML = `<span>${h.emoji}</span><span>${h.nombre}</span>`;
       flotanteTrack.appendChild(div);
     });
+    flotante.style.display = '';
     flotante.classList.add('visible');
     const floatItemHeight = 38;
     const finalFloatY = -targetIndex * floatItemHeight;
@@ -178,9 +200,13 @@ function iniciarRuletaHabilidad(habilidadRealId) {
     flotanteTrack.style.transform = `translateY(${finalFloatY}px)`;
   }
 
-  setTimeout(() => {
+  ruletaFlotanteTimer = setTimeout(() => {
+    ruletaFlotanteTimer = null;
     ruletaAnimando = false;
-    if (flotante) flotante.classList.remove('visible');
+    if (flotante) {
+      flotante.classList.remove('visible');
+      flotante.style.display = 'none';
+    }
     if (slotHud) {
       slotHud.classList.add('ruleta-brillo');
       setTimeout(() => slotHud.classList.remove('ruleta-brillo'), 700);
@@ -193,6 +219,7 @@ function iniciarRuletaHabilidad(habilidadRealId) {
 const tiempoAlcanzadoContratos = {};
 // id -> ultima cantidad de contratos vista
 const contratosPreviosPorId = {};
+const rivalesAvisados15 = new Set();
 
 // Personajes: nombre interno = identificador, rol = cargo que se muestra, avatar único y sin repetir
 const PERSONAJES = [
@@ -236,6 +263,22 @@ function mostrarView(nombre) {
   if (views[nombre]) views[nombre].classList.add('active');
 }
 
+function aplicarEstadoSinHabilidad() {
+  const hudHab = document.getElementById('hud-habilidad');
+  const btnHabEl = document.getElementById('btn-habilidad');
+  if (hudHab) {
+    hudHab.textContent = 'Sin habilidad';
+    hudHab.classList.add('habilidad-apagada');
+    hudHab.style.color = '#64748B';
+  }
+  if (btnHabEl) {
+    btnHabEl.textContent = 'USAR [T]';
+    btnHabEl.disabled = true;
+    btnHabEl.className = 'btn-habilidad';
+    btnHabEl.style.cssText = 'background-color: #F1F5F9 !important; color: #94A3B8 !important; border-color: #CBD5E1 !important; box-shadow: none !important; opacity: 1 !important; filter: none !important; cursor: not-allowed !important; pointer-events: auto !important;';
+  }
+}
+
 function resetEstadoClienteSala() {
   salaActual = null; soyHost = false; modoBots = false;
   botLobbyPlayer = { id: null, nombre: '', ready: false };
@@ -250,14 +293,10 @@ function resetEstadoClienteSala() {
   } catch (e) {}
   
   const slotHud = document.getElementById('hud-habilidad-slot');
-  if (slotHud) slotHud.innerHTML = '<span id="hud-habilidad" class="hud-valor">—</span>';
+  if (slotHud) slotHud.innerHTML = '<span id="hud-habilidad" class="hud-valor habilidad-apagada">Sin habilidad</span>';
+  aplicarEstadoSinHabilidad();
   const btnHabEl = document.getElementById('btn-habilidad');
-  if (btnHabEl) {
-    btnHabEl.style.display = '';
-    btnHabEl.disabled = true;
-    btnHabEl.textContent = 'USAR [T]';
-    btnHabEl.className = 'btn-habilidad';
-  }
+  if (btnHabEl) btnHabEl.style.display = '';
   const slotWrapEl = document.getElementById('hud-habilidad-slot-wrap');
   if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
 
@@ -402,13 +441,16 @@ function agregarNotificacion(texto) {
 }
 
 function mostrarAlertaEfecto(texto, dur = 3000) {
+  ocultarTodosLosAvisosSuperiores();
   const el = document.getElementById('alerta-efecto');
   if (!el) return;
   el.textContent = texto;
+  el.style.display = '';
   el.classList.add('visible');
-  clearTimeout(window.__alertaEfectoTimer);
-  window.__alertaEfectoTimer = setTimeout(() => {
+  alertaEfectoTimer = setTimeout(() => {
+    alertaEfectoTimer = null;
     el.classList.remove('visible');
+    el.style.display = 'none';
   }, dur);
 }
 
@@ -1313,6 +1355,10 @@ function registrarAvanceContratos(jugadores) {
         }
       }
     }
+    if (actual > prev && j.id !== socket.id && prev < 15 && actual >= 15 && !rivalesAvisados15.has(j.id)) {
+      rivalesAvisados15.add(j.id);
+      agregarNotificacion(`📄 ${j.nombre || 'Un rival'} llegó a 15/20 contratos`);
+    }
     contratosPreviosPorId[j.id] = actual;
   }
 }
@@ -1368,6 +1414,7 @@ function actualizarHUDPosicion() {
     // Reset del seguimiento de posiciones para la nueva partida
     Object.keys(tiempoAlcanzadoContratos).forEach(k => delete tiempoAlcanzadoContratos[k]);
     Object.keys(contratosPreviosPorId).forEach(k => delete contratosPreviosPorId[k]);
+    rivalesAvisados15.clear();
     registrarAvanceContratos(jugadores);
     jugadores.forEach(j => { estadoJuegoActual[j.id] = j; });
     mostrarView('game');
@@ -1390,14 +1437,8 @@ function actualizarHUDPosicion() {
       const enEnfriamiento = yo.habilidadUsada && Date.now() < yo.habilidadUsada;
       if (!enEnfriamiento && !yo.habilidadGastada) {
         yo.habilidadGastada = true;
-        const btnHab = document.getElementById('btn-habilidad');
         const slotWrapEl = document.getElementById('hud-habilidad-slot-wrap');
-        if (btnHab) {
-          btnHab.textContent = 'GASTADA';
-          btnHab.className = 'btn-habilidad gastada';
-          btnHab.disabled = true;
-          btnHab.style.cssText = 'background-color: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; opacity: 0.45 !important; cursor: not-allowed !important;';
-        }
+        aplicarEstadoSinHabilidad();
         if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
         socket.emit('usarHabilidad', { codigo: salaActual });
       }
@@ -1655,58 +1696,38 @@ function bucleJuego() {
       }
 
       if (true) {
-        if (slotWrapEl) {
-          if (yo.habilidadGastada) {
-            slotWrapEl.classList.add('hud-habilidad-gastada');
-          } else {
-            slotWrapEl.classList.remove('hud-habilidad-gastada');
-          }
-        }
+        if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
 
-        if (hudHab) {
-          hudHab.textContent = `${habObj.emoji} ${habObj.nombre}`;
-          hudHab.classList.remove('habilidad-apagada');
-        }
-        if (btnHabEl) {
-          btnHabEl.style.display = '';
-          if (yo.habilidadActiva) {
-            btnHabEl.textContent = '¡ACTIVA!';
-            btnHabEl.className = 'btn-habilidad activa';
-            btnHabEl.disabled = true;
-            btnHabEl.style.pointerEvents = 'auto';
-            btnHabEl.style.backgroundColor = '#22c55e';
-            btnHabEl.style.color = '#ffffff';
-            btnHabEl.style.borderColor = '#16a34a';
-            btnHabEl.style.opacity = '1';
-            btnHabEl.style.cursor = 'pointer';
-          } else if (yo.habilidadGastada) {
-            if (slotWrapEl) slotWrapEl.classList.add('hud-habilidad-gastada');
-            btnHabEl.textContent = 'GASTADA';
-            btnHabEl.className = 'btn-habilidad gastada';
-            btnHabEl.disabled = true;
-            btnHabEl.style.cssText = 'background-color: #e2e8f0 !important; color: #94a3b8 !important; border-color: #cbd5e1 !important; opacity: 0.45 !important; cursor: not-allowed !important;';
-          } else {
-            if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
-            btnHabEl.disabled = false;
-            btnHabEl.textContent = 'USAR [T]';
-            btnHabEl.className = 'btn-habilidad listo';
-            btnHabEl.style.cssText = 'pointer-events: auto !important; background-color: #22c55e !important; color: #ffffff !important; border-color: #16a34a !important; opacity: 1 !important; cursor: pointer !important;';
-            console.log('[DEBUG HABILIDAD]', yo.habilidad, yo.habilidadGastada, btnHabEl?.className);
+        if (yo.habilidadGastada) {
+          aplicarEstadoSinHabilidad();
+          if (btnHabEl) btnHabEl.style.display = '';
+        } else {
+          if (hudHab) {
+            hudHab.textContent = `${habObj.emoji} ${habObj.nombre}`;
+            hudHab.classList.remove('habilidad-apagada');
+            hudHab.style.color = '';
+          }
+          if (btnHabEl) {
+            btnHabEl.style.display = '';
+            if (yo.habilidadActiva) {
+              btnHabEl.textContent = '¡ACTIVA!';
+              btnHabEl.className = 'btn-habilidad activa';
+              btnHabEl.disabled = true;
+              btnHabEl.style.cssText = 'pointer-events: auto !important; background-color: #22c55e !important; color: #ffffff !important; border-color: #16a34a !important; box-shadow: 0 0 14px rgba(34, 197, 94, 0.8) !important; opacity: 1 !important; filter: none !important; cursor: pointer !important;';
+            } else {
+              btnHabEl.disabled = false;
+              btnHabEl.textContent = 'USAR [T]';
+              btnHabEl.className = 'btn-habilidad listo';
+              btnHabEl.style.cssText = 'pointer-events: auto !important; background-color: #22c55e !important; color: #ffffff !important; border-color: #16a34a !important; box-shadow: 0 0 14px rgba(34, 197, 94, 0.8) !important; opacity: 1 !important; filter: none !important; cursor: pointer !important;';
+              console.log('[DEBUG HABILIDAD]', yo.habilidad, yo.habilidadGastada, btnHabEl?.className);
+            }
           }
         }
       }
     } else {
       ultimaHabilidadIdConocida = null;
       if (slotWrapEl) slotWrapEl.classList.remove('hud-habilidad-gastada');
-      if (hudHab) {
-        hudHab.textContent = '—';
-        hudHab.classList.add('habilidad-apagada');
-      }
-      if (btnHabEl) {
-        btnHabEl.textContent = 'USAR [T]';
-        btnHabEl.disabled = true;
-        btnHabEl.className = 'btn-habilidad';
-      }
+      aplicarEstadoSinHabilidad();
     }
   }
 
@@ -1850,20 +1871,7 @@ function ocultarAvisoTrampa() {
   window.__avisoTrampaInterval = null;
 }
 
-socket.on('trampaPisada', ({ jugadorId, tipo, sorpresa, individual }) => {
-  const j = estadoJuegoActual[jugadorId];
-  const nombre = j ? j.nombre : 'Alguien';
-  const nombreTrampa = TRAMPA_NOMBRE[tipo] || tipo;
-  if (individual && jugadorId === socket.id) {
-    agregarNotificacion(`⚠️ Cofre trampa: ${nombreTrampa}`);
-    mostrarAlertaEfecto(`⚠️ ${nombreTrampa} · Efecto activo`, 4000);
-  } else {
-    agregarNotificacion(`📦 ${nombre} activó ${nombreTrampa}`);
-    if (jugadorId === socket.id) {
-      mostrarAlertaEfecto(`⚠️ ${nombreTrampa} · Efecto activo`, 4000);
-    }
-  }
-
+socket.on('trampaPisada', ({ jugadorId, tipo }) => {
   const datos = TRAMPA_DATOS[tipo] || {};
   const esYo = jugadorId === socket.id;
   if (esYo && datos.dur) {
@@ -1872,25 +1880,31 @@ socket.on('trampaPisada', ({ jugadorId, tipo, sorpresa, individual }) => {
   }
 });
 
-// Cofre Sorpresa recogido: notificación visible para todos
+// Cofre Sorpresa recogido: aviso distinto para el abridor y para los rivales
 socket.on('cofreRecogido', ({ jugadorId, nombre, tipo, sorpresa }) => {
+  if (!sorpresa) return;
   const quien = nombre || 'Un jugador';
   const nombreTrampa = TRAMPA_NOMBRE[tipo] || tipo;
-  if (sorpresa) {
-    agregarNotificacion(`🏆 ${quien} abrió Cofre Sorpresa (${nombreTrampa})`);
-    mostrarAlertaEfecto(`🏆 Cofre Sorpresa: ${nombreTrampa} aplicado a rivales`, 4500);
+  if (jugadorId === socket.id) {
+    mostrarAlertaEfecto('🏆 ¡Cofre Sorpresa! Saboteaste a tus rivales', 4500);
   } else {
-    agregarNotificacion(`📦 ${quien} abrió un cofre`);
+    mostrarAlertaEfecto(`⚠️ ¡${quien} activó Cofre Sorpresa: ${nombreTrampa}!`, 4500);
+    agregarNotificacion(`🏆 ${quien} activó Cofre Sorpresa`);
   }
 });
 
-// Resultado del Cofre Normal misterioso (abridor)
-socket.on('cofreNormalResultado', ({ resultado, trampa, nombre, habilidad, contratos }) => {
+// Resultado del Cofre Normal misterioso (solo para el abridor, en banner central)
+socket.on('cofreNormalResultado', ({ resultado, trampa, nombre, habilidad }) => {
   if (resultado === 'cheque') {
-    agregarNotificacion('💸 ¡CHEQUE EN BLANCO! +6 Contratos');
     mostrarAlertaEfecto('💸 ¡CHEQUE EN BLANCO! +6 Contratos', 4500);
+  } else if (resultado === 'trampa') {
+    const nombreTrampa = nombre || TRAMPA_NOMBRE[trampa] || 'Trampa';
+    mostrarAlertaEfecto(`⚠️ ${nombreTrampa} · Efecto activo`, 4000);
   } else if (resultado === 'habilidad' && habilidad) {
-    agregarNotificacion(`🎁 ¡Habilidad obtenida! ${habilidad.emoji} ${habilidad.nombre} - lista para usar`);
+    if (!ruletaAnimando) {
+      ultimaHabilidadIdConocida = habilidad.id;
+      iniciarRuletaHabilidad(habilidad.id);
+    }
   }
 });
 
@@ -1976,6 +1990,16 @@ socket.on('volverMenuConfirmado', () => {
 });
 
 socket.on('jugadorDesconectado', (id) => {
+  if (id && id !== socket.id && estadoJuegoActual[id]) {
+    agregarNotificacion(`🚪 ${estadoJuegoActual[id].nombre || 'Un jugador'} abandonó la sala`);
+  }
+  delete estadoJuegoActual[id];
+});
+
+socket.on('jugadorAbandono', ({ id, nombre }) => {
+  if (!id || id === socket.id) return;
+  const nombreJugador = nombre || (estadoJuegoActual[id] && estadoJuegoActual[id].nombre) || 'Un jugador';
+  agregarNotificacion(`🚪 ${nombreJugador} abandonó la sala`);
   delete estadoJuegoActual[id];
 });
 

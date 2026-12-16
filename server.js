@@ -400,8 +400,6 @@ function recogerCofre(sala, jugadorId, cofre, codigo) {
       contratos: 6
     });
   }
-
-  io.to(codigo).emit('cofreRecogido', { cofreId: cofre.id, jugadorId, nombre: nombreJugador, tipo: cofre.trampa, sorpresa: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,13 +1093,21 @@ io.on('connection', (socket) => {
   socket.on('volverMenu', () => {
     if (salaActual && salas[salaActual]) {
       const sala = salas[salaActual];
+      const jugadorQueSale = sala.jugadores.find(j => j.id === socket.id);
+      const nombreQueSale = jugadorQueSale ? jugadorQueSale.nombre : '';
+      const estabaEnJuego = sala.estado === 'juego';
       sala.jugadores = sala.jugadores.filter(j => j.id !== socket.id);
       if (sala.host === socket.id && sala.jugadores.length > 0) {
         sala.host = sala.jugadores[0].id; sala.jugadores[0].host = true;
       }
       sala.jugadores = sala.jugadores.filter(j => !j.bot || sala.jugadores.some(h => !h.bot));
       if (sala.jugadores.length === 0 || !sala.jugadores.some(j => !j.bot)) { delete salas[salaActual]; }
-      else { io.to(salaActual).emit('actualizarLobby', sala); }
+      else {
+        if (estabaEnJuego && nombreQueSale) {
+          socket.to(salaActual).emit('jugadorAbandono', { id: socket.id, nombre: nombreQueSale });
+        }
+        io.to(salaActual).emit('actualizarLobby', sala);
+      }
     }
     socket.leave(salaActual);
     jugadorActual = null; salaActual = null;
