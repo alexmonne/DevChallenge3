@@ -1091,12 +1091,8 @@ function renderizarListaCofreJugadores(jugadores, abiertosIds, listosIds) {
     let estadoHTML;
     if (listo) {
       estadoHTML = `<span style="margin-left:auto" class="abierto-ok">✅ Listo</span>`;
-    } else if (abierto && j.habilidad) {
-      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">📦 Abierto (${j.habilidad.emoji} ${j.habilidad.nombre})</span>`;
-    } else if (abierto) {
-      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">📦 Abierto</span>`;
     } else {
-      estadoHTML = `<span style="margin-left:auto" class="abierto-pendiente">⏳ Esperando</span>`;
+      estadoHTML = `<span style="margin-left:auto" class="abierto-pendiente">No listo</span>`;
     }
     div.innerHTML = `<span>${j.nombre}</span> ${estadoHTML}`;
     lista.appendChild(div);
@@ -1116,17 +1112,23 @@ document.getElementById('btn-abrir-cofre')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-listo-cofre')?.addEventListener('click', () => {
-  if (cofreListoLocal) return;
-  cofreListoLocal = true;
+  cofreListoLocal = !cofreListoLocal;
   const btn = document.getElementById('btn-listo-cofre');
   if (btn) {
-    btn.textContent = '✅ LISTO (Esperando...)';
-    btn.disabled = true;
-    btn.style.background = '#059669';
+    if (cofreListoLocal) {
+      btn.textContent = '✅ LISTO';
+      btn.style.background = '#16a34a';
+      btn.style.borderColor = '#16a34a';
+      if (!cofreListosIds.includes(socket.id)) cofreListosIds.push(socket.id);
+    } else {
+      btn.textContent = '❌ NO LISTO';
+      btn.style.background = '#dc2626';
+      btn.style.borderColor = '#dc2626';
+      cofreListosIds = cofreListosIds.filter(id => id !== socket.id);
+    }
   }
-  cofreListosIds.push(socket.id);
   renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds, cofreListosIds);
-  socket.emit('cofreListo', { codigo: salaActual });
+  socket.emit('toggleListoCofre', { codigo: salaActual, ready: cofreListoLocal });
 });
 
 function iniciarRuletaCofreHabilidad(habilidadRealId, onTerminado) {
@@ -1212,31 +1214,15 @@ socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
   renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds, cofreListosIds);
   if (jugadorId === socket.id) {
     iniciarRuletaCofreHabilidad(habilidad, () => {
-      const habMap = {
-        sprint: { nombre: 'Sprint de Obra', emoji: '⚡', desc: '+65% velocidad 5s' },
-        casco: { nombre: 'Casco Blindado', emoji: '🛡️', desc: 'Inmune a trampas 6s' },
-        iman: { nombre: 'Imán de Contratos', emoji: '🧲', desc: 'Atrae contratos 5s' },
-        plano: { nombre: 'Fantasma', emoji: '👻', desc: 'Atraviesa muros 4s' },
-        doble: { nombre: 'Doble Firma', emoji: '✍️', desc: 'Contratos dobles 5s' },
-        dron: { nombre: 'Dron Topográfico', emoji: '📡', desc: 'Flecha hacia el Cofre Sorpresa Dorado más cercano.' }
-      };
-      const habBase = typeof habilidad === 'object' && habilidad !== null
-        ? habMap[habilidad.id]
-        : habMap[habilidad];
-      const habObj = typeof habilidad === 'object' && habilidad !== null
-        ? { ...formatearHabilidad(habilidad), desc: habilidad.desc || habilidad.descripcion || (habBase?.desc || '') }
-        : (habBase || formatearHabilidad(habilidad));
-
-      const textoHabilidad = formatearTextoCofreHabilidad(habObj);
       const estadoTxt = document.getElementById('cofre-estado-texto');
-      if (estadoTxt) estadoTxt.textContent = `¡Has obtenido ${textoHabilidad}!`;
-      const otorgada = document.getElementById('cofre-habilidad-otorgada');
-      if (otorgada) {
-        otorgada.innerHTML = `<div>¡Habilidad desbloqueada!</div><div style="font-size:1.1rem;margin-top:4px">${textoHabilidad}</div><div style="font-size:0.85rem;font-weight:600;margin-top:2px;opacity:0.85">${habObj.desc || 'Habilidad especial'}</div>`;
-        otorgada.classList.add('visible');
-      }
+      if (estadoTxt) estadoTxt.textContent = '¡Cofre abierto con éxito!';
       const btnListo = document.getElementById('btn-listo-cofre');
-      if (btnListo) btnListo.style.display = 'inline-block';
+      if (btnListo) {
+        btnListo.style.display = 'inline-block';
+        btnListo.textContent = '❌ NO LISTO';
+        btnListo.style.background = '#dc2626';
+        btnListo.style.borderColor = '#dc2626';
+      }
     });
   }
 });

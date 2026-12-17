@@ -1680,14 +1680,17 @@ io.on('connection', (socket) => {
     abrirCofreHabilidad(sala, socket.id, codigo);
   });
 
-  socket.on('cofreListo', ({ codigo }) => {
+  socket.on('toggleListoCofre', ({ codigo, ready }) => {
     const sala = salas[codigo];
     if (!sala || sala.estado !== 'cofreHabilidad') return;
     const jugador = sala.jugadores.find(j => j.id === socket.id);
     if (!jugador || jugador.bot) return;
-    if (!sala.cofreHabilidad.abiertos.has(socket.id)) return;
-    jugador.readyCofre = true;
-    sala.cofreHabilidad.listos.add(socket.id);
+    jugador.readyCofre = Boolean(ready);
+    if (jugador.readyCofre) {
+      sala.cofreHabilidad.listos.add(socket.id);
+    } else {
+      sala.cofreHabilidad.listos.delete(socket.id);
+    }
     io.to(codigo).emit('cofreJugadorListo', {
       jugadorId: socket.id,
       listos: Array.from(sala.cofreHabilidad.listos)
