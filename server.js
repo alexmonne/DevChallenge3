@@ -21,10 +21,10 @@ const PORT = process.env.PORT || 3000;
 const VELOCIDAD_BASE = 4;
 
 const DIFICULTADES = [
-  { id: 'facil', nombre: 'Fácil', reaccion: 65, radioObjeto: 200, ruido: 0.6, delayRecogida: 500, ignorarCofreP: 0.6, delayHabilidad: 4000, profile: 'facil' },
-  { id: 'medio', nombre: 'Medio', reaccion: 45, radioObjeto: 300, ruido: 0.25, delayRecogida: 200, ignorarCofreP: 0.2, delayHabilidad: 2000, profile: 'medio' },
-  { id: 'dificil', nombre: 'Difícil', reaccion: 22, radioObjeto: 550, ruido: 0.05, delayRecogida: 30, ignorarCofreP: 0, delayHabilidad: 800, profile: 'dificil' },
-  { id: 'extremo', nombre: 'Extremo', reaccion: 5, radioObjeto: Infinity, ruido: 0, delayRecogida: 0, ignorarCofreP: 0, delayHabilidad: 200, profile: 'extremo' }
+  { id: 'facil', nombre: 'Fácil', reactionMs: 950, randomChance: 0.45, avoidClaimed: false, priorityContract: 1.0, retargetOnCloser: false, denyPlayer: false, reaccion: 65, radioObjeto: 200, ruido: 0.6, delayHabilidad: 4000, profile: 'facil' },
+  { id: 'medio', nombre: 'Medio', reactionMs: 420, randomChance: 0.15, avoidClaimed: true, priorityContract: 1.35, retargetOnCloser: false, denyPlayer: false, reaccion: 45, radioObjeto: 300, ruido: 0.25, delayHabilidad: 2500, profile: 'medio' },
+  { id: 'dificil', nombre: 'Difícil', reactionMs: 60, randomChance: 0.0, avoidClaimed: true, priorityContract: 2.5, retargetOnCloser: true, denyPlayer: false, abilityAggression: 'high', reaccion: 22, radioObjeto: 550, ruido: 0.05, delayHabilidad: 800, profile: 'dificil' },
+  { id: 'extremo', nombre: 'Extremo', reactionMs: 0, randomChance: 0.0, avoidClaimed: true, priorityContract: 3.5, retargetOnCloser: true, denyPlayer: true, abilityAggression: 'instant', reaccion: 5, radioObjeto: Infinity, ruido: 0, delayHabilidad: 200, profile: 'extremo' }
 ];
 const DIFICULTAD_DEFAULT = 'medio';
 
@@ -754,102 +754,118 @@ function lineaLibreDeParedes(mapaParedes, x1, y1, x2, y2) {
   return true;
 }
 
-function buscarObjetivoBot(sala, j, confDif, tipoObjeto = 'contrato') {
-  const ahora = Date.now();
-  const mapaParedes = sala.partida.mapa.paredes || [];
-
-  // Filter out blacklisted items for this bot
-  if (j._botBlacklist && j._botBlacklist.size > 0) {
-    for (const [id, exp] of j._botBlacklist.entries()) {
-      if (ahora > exp) j._botBlacklist.delete(id);
+function actualizarObjetivosBots(sala, bots, items, cfg, ahora) {
+  const claimedIds = new Set();
+  const itemMap = new Map();
+  for (const it of items) {
+    if (it && !it.recogido) {
+      const id = it.id || (it.x + '_' + it.y);
+      itemMap.set(id, it);
     }
   }
 
-  let lista = tipoObjeto === 'contrato'
-    ? sala.partida.mapa.contratos.filter(c => !c.recogido)
-    : tipoObjeto === 'cofre'
-      ? [...sala.partida.mapa.cofres, ...sala.partida.mapa.cofresSorpresa].filter(c => c.activa && !c.recogido)
-      : [];
+  // Find human player for denial
+  const humanPlayer = bots.find(j => !j.bot);
 
-  if (j._botBlacklist && j._botBlacklist.size > 0) {
-    lista = lista.filter(item => !j._botBlacklist.has(item.id || (item.x + '_' + item.y)));
+  // Pass 1: Keep each bot's existing bot.targetId locked as long as that item still exists
+  for (const j of bots) {
+    if (!j.bot || j.isTrapped || j.efectoCongelado) continue;
+    if (j._botTargetId && itemMap.has(j._botTargetId)) {
+      const it = itemMap.get(j._botTargetId);
+      const currentDist = Math.hypot(j.x - it.x, j.y - it.y);
+
+      // Dynamic Retargeting (retargetOnCloser): if a new item is much closer (< 60%)
+      let switched = false;
+      if (cfg.retargetOnCloser) {
+        for (const [otherId, otherIt] of itemMap.entries()) {
+          if (otherId === j._botTargetId || claimedIds.has(otherId)) continue;
+          const otherDist = Math.hypot(j.x - otherIt.x, j.y - otherIt.y);
+          if (otherDist < currentDist * 0.6) {
+            j._botTargetId = otherId;
+            j._currentObj = otherIt;
+            claimedIds.add(otherId);
+            switched = true;
+            break;
+          }
+        }
+      }
+
+      if (!switched) {
+        if (!cfg.avoidClaimed || !claimedIds.has(j._botTargetId)) {
+          claimedIds.add(j._botTargetId);
+          j._currentObj = it;
+        } else {
+          j._botTargetId = null;
+          j._currentObj = null;
+        }
+      }
+    } else {
+      j._botTargetId = null;
+      j._currentObj = null;
+    }
   }
 
-  // Easy mode: ignore mystery boxes half the time
-  if (confDif.id === 'facil' && tipoObjeto === 'cofre' && Math.random() < 0.5) {
-    return { objetivo: null, mejorDistancia: Infinity };
-  }
+  // Pass 2: For bots without a target
+  for (const j of bots) {
+    if (!j.bot || j.isTrapped || j.efectoCongelado) continue;
+    if (j._botTargetId && j._currentObj) continue;
 
-  // Lock target item for stability if valid
-  if (j._botTargetId && j._botTargetLockUntil && ahora < j._botTargetLockUntil) {
-    const currentTarget = lista.find(item => (item.id || item.x + '_' + item.y) === j._botTargetId);
-    if (currentTarget) {
-      const d = Math.hypot(j.x - currentTarget.x, j.y - currentTarget.y);
-      if (d <= confDif.radioObjeto * 1.5) {
-        return { objetivo: currentTarget, mejorDistancia: d };
+    if (j._nextDecisionAt && ahora < j._nextDecisionAt) {
+      continue;
+    }
+    j._nextDecisionAt = ahora + cfg.reactionMs;
+
+    let freeItems = items.filter(it => !it.recogido && !claimedIds.has(it.id || (it.x + '_' + it.y)));
+    let pool = freeItems.length > 0 && cfg.avoidClaimed ? freeItems : items.filter(it => !it.recogido);
+
+    if (pool.length === 0) {
+      j._botTargetId = null;
+      j._currentObj = null;
+      continue;
+    }
+
+    // Random choice behavior for easy mode
+    if (cfg.randomChance > 0 && Math.random() < cfg.randomChance) {
+      const randomItem = pool[Math.floor(Math.random() * pool.length)];
+      const rid = randomItem.id || (randomItem.x + '_' + randomItem.y);
+      j._botTargetId = rid;
+      j._currentObj = randomItem;
+      claimedIds.add(rid);
+      continue;
+    }
+
+    let bestItem = null;
+    let bestScore = Infinity;
+
+    for (const it of pool) {
+      const d = Math.hypot(j.x - it.x, j.y - it.y);
+      let score = d / (cfg.priorityContract || 1.0);
+      if (it.sorpresa) {
+        score *= 0.6; // highly prioritize golden mystery boxes
+      }
+
+      // Player Denial (denyPlayer — extremo only): prioritize stealing items close to human player
+      if (cfg.denyPlayer && humanPlayer) {
+        const distToPlayer = Math.hypot(humanPlayer.x - it.x, humanPlayer.y - it.y);
+        const distBotToItem = d;
+        if (distToPlayer < 250 && distBotToItem <= distToPlayer + 50) {
+          score /= 1.7; // strongly prioritize
+        }
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestItem = it;
       }
     }
-  }
 
-  // Easy mode: pick semi-randomly from top 3 nearest items instead of strictly optimal
-  if (confDif.id === 'facil') {
-    const ordenados = lista
-      .map(obj => ({ obj, d: Math.hypot(j.x - obj.x, j.y - obj.y) }))
-      .filter(item => item.d <= confDif.radioObjeto)
-      .sort((a, b) => a.d - b.d);
-
-    if (ordenados.length > 0) {
-      const candidatos = ordenados.slice(0, 3);
-      const elegido = candidatos[Math.floor(Math.random() * candidatos.length)];
-      j._botTargetId = elegido.obj.id || (elegido.obj.x + '_' + elegido.obj.y);
-      j._botTargetLockUntil = ahora + 1000;
-      return { objetivo: elegido.obj, mejorDistancia: elegido.d };
-    }
-    return { objetivo: null, mejorDistancia: Infinity };
-  }
-
-  let objetivo = null;
-  let mejorScore = Infinity;
-  let mejorDistancia = Infinity;
-
-  for (const obj of lista) {
-    const d = Math.hypot(j.x - obj.x, j.y - obj.y);
-    if (d > confDif.radioObjeto) continue;
-
-    let score = d;
-    const conLineOfSight = lineaLibreDeParedes(mapaParedes, j.x, j.y, obj.x, obj.y);
-    if (!conLineOfSight) {
-      score += 1500; // Heavy virtual penalty for items blocked by a building
-    }
-
-    if (score < mejorScore) {
-      mejorScore = score;
-      mejorDistancia = d;
-      objetivo = obj;
+    if (bestItem) {
+      const bid = bestItem.id || (bestItem.x + '_' + bestItem.y);
+      j._botTargetId = bid;
+      j._currentObj = bestItem;
+      claimedIds.add(bid);
     }
   }
-
-  if (objetivo) {
-    const itemId = objetivo.id || (objetivo.x + '_' + objetivo.y);
-    if (j._botTargetId !== itemId) {
-      j._botTargetId = itemId;
-      j._botTargetSince = ahora;
-    }
-    // Check if stalled on same target > 3.5s
-    if (j._botTargetSince && ahora - j._botTargetSince > 3500) {
-      if (!j._botBlacklist) j._botBlacklist = new Map();
-      j._botBlacklist.set(itemId, ahora + 5000); // 5s ignore map
-      j._botTargetId = null;
-      objetivo = null;
-    } else {
-      j._botTargetLockUntil = ahora + 900;
-    }
-  } else {
-    j._botTargetId = null;
-    j._botTargetLockUntil = 0;
-  }
-
-  return { objetivo, mejorDistancia };
 }
 
 // Ángulos de escape en abanico cuando hay colisión inminente
@@ -1209,25 +1225,30 @@ function iniciarLoopJuego(codigo) {
       }
     });
 
+    // Actualizar objetivos de bots con Pass 1 / Pass 2 (claimedIds)
+    const todosLosItems = [...(mapaDin.contratos || []), ...(mapaDin.cofres || []), ...(mapaDin.cofresSorpresa || [])];
+    actualizarObjetivosBots(sala, sala.jugadores || [], todosLosItems, confDif, ahora);
+
     (sala.jugadores || []).forEach(j => {
       if (!j.bot || sala.partida.fin) return;
       if (j.isTrapped) return;
       if (j.efectoCongelado) return;
 
-      // Uso inteligente de habilidades según dificultad (Fácil raramente, Medio a veces, Difícil estratégico, Extremo máximo)
+      // Uso inteligente de habilidades según dificultad
       if (j.habilidad && !j.habilidadGastada && !j.habilidadActiva) {
         if (!j._ultimoUsoHab) j._ultimoUsoHab = ahora;
-        if (ahora - j._ultimoUsoHab > (confDif.delayHabilidad || 2000)) {
+        const delayHab = confDif.abilityAggression === 'instant' ? 0 : (confDif.abilityAggression === 'high' ? 500 : (confDif.delayHabilidad || 2000));
+        if (ahora - j._ultimoUsoHab > delayHab) {
           j._ultimoUsoHab = ahora;
           let activar = false;
-          if (confDif.id === 'extremo') {
-            activar = true; // Nunca idles, uso máximo inteligente
+          if (confDif.id === 'extreño' || confDif.id === 'extremo') {
+            activar = true; // Uso inmediato y constante
           } else if (confDif.id === 'dificil') {
-            activar = Math.random() < 0.85; // Estratégico
+            activar = Math.random() < 0.90; // Muy agresivo
           } else if (confDif.id === 'medio') {
-            activar = Math.random() < 0.45; // Básico
+            activar = Math.random() < 0.45;
           } else if (confDif.id === 'facil') {
-            activar = Math.random() < 0.10; // Raramente
+            activar = Math.random() < 0.10;
           }
           if (activar) {
             j.habilidadGastada = true;
@@ -1238,64 +1259,84 @@ function iniciarLoopJuego(codigo) {
         }
       }
 
-      // ----- Anti-atasco: si no avanza mas de 0.8s, recalcula angulo de rodeo o cambia de objetivo -----
-      if (!j._ultimoCheck) j._ultimoCheck = ahora;
-      if (ahora - j._ultimoCheck >= ANTI_STUCK_MS) {
-        if (!j._ultimaPos) j._ultimaPos = { x: j.x, y: j.y };
-        const movido = Math.hypot(j.x - j._ultimaPos.x, j.y - j._ultimaPos.y);
-        if (movido < ANTI_STUCK_UMBRAL_MOVIMIENTO) {
-          j._escapeHasta = ahora + 800;
-          const base = Math.atan2(j.dirY || 0, j.dirX || 1);
-          const escape = base + Math.PI / 2 + (Math.random() > 0.5 ? Math.PI : 0);
-          j.dirX = Math.cos(escape); j.dirY = Math.sin(escape);
-          // recalcular inmediatamente un nuevo objetivo/angulo tras el rodeo
-          j.cambiarDir = 0;
-        }
-        j._ultimaPos = { x: j.x, y: j.y };
-        j._ultimoCheck = ahora;
+      // Dirección basada en _currentObj (asignado por actualizarObjetivosBots)
+      let targetX = MAP_SIZE / 2, targetY = MAP_SIZE / 2;
+      if (j._currentObj && !j._currentObj.recogido) {
+        targetX = j._currentObj.x;
+        targetY = j._currentObj.y;
       }
-      if (j._escapeHasta && ahora < j._escapeHasta) j.cambiarDir = Math.max(j.cambiarDir, 1);
-      else if (j._escapeHasta && ahora >= j._escapeHasta) j._escapeHasta = 0;
 
-      if (j.cambiarDir <= 0) decidirDireccionBot(sala, j);
-      j.cambiarDir--;
+      let angulo = Math.atan2(targetY - j.y, targetX - j.x);
+      if (confDif.ruido > 0) {
+        angulo += (Math.random() - 0.5) * confDif.ruido;
+      }
 
-      let vel = VELOCIDAD_BASE;
-      if (j.habilidadActiva && j.habilidad.id === 'sprint') vel *= 1.65;
-      if (j.efectoCemento) vel *= 0.5;
-      let velX = j.dirX * vel;
-      let velY = j.dirY * vel;
+      let dirX = Math.cos(angulo);
+      let dirY = Math.sin(angulo);
 
-      // Soft Bot-to-Bot Separation Force (within 55px)
+      // Gentle bot-to-bot separation (within 2.4 * playerRadius = 2.4 * 14 = 33.6px, weight 0.6)
       let sepX = 0, sepY = 0;
+      const playerRadius = 14;
+      const sepDistThreshold = 2.4 * playerRadius;
       for (const other of sala.jugadores) {
         if (other.id === j.id) continue;
         const dx = j.x - other.x;
         const dy = j.y - other.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > 0 && dist < 55) {
-          const force = (55 - dist) / 55;
-          sepX += (dx / dist) * force * 1.8;
-          sepY += (dy / dist) * force * 1.8;
-          // Soft circle overlap resolution (min dist = playerRadius * 2 = 28px)
-          if (dist < 28) {
-            const overlap = 28 - dist;
-            sepX += (dx / dist) * overlap * 0.5;
-            sepY += (dy / dist) * overlap * 0.5;
-          }
+        if (dist > 0 && dist < sepDistThreshold) {
+          const force = (sepDistThreshold - dist) / sepDistThreshold;
+          sepX += (dx / dist) * force * 0.6;
+          sepY += (dy / dist) * force * 0.6;
         }
       }
 
-      resolverColisionMovimiento(j, mapaDin.paredes, velX + sepX, velY + sepY);
+      let combinedX = dirX + sepX;
+      let combinedY = dirY + sepY;
+      const combNorm = Math.hypot(combinedX, combinedY);
+      if (combNorm > 0) {
+        combinedX /= combNorm;
+        combinedY /= combNorm;
+      } else {
+        combinedX = dirX;
+        combinedY = dirY;
+      }
 
-      // Ir por cofres (Medio+)
-      if (confDif.id !== 'facil') {
-        const { objetivo: cofreObj } = buscarObjetivoBot(sala, j, confDif, 'cofre');
-        if (cofreObj && Math.hypot(j.x - cofreObj.x, j.y - cofreObj.y) < confDif.radioObjeto) {
-          const a = Math.atan2(cofreObj.y - j.y, cofreObj.x - j.x);
-          j.dirX = Math.cos(a); j.dirY = Math.sin(a);
-          j.cambiarDir = 0;
-        }
+      let vel = VELOCIDAD_BASE;
+      if (j.habilidadActiva && j.habilidad.id === 'sprint') vel *= 1.65;
+      if (j.efectoCemento) vel *= 0.5;
+
+      let velX = combinedX * vel;
+      let velY = combinedY * vel;
+
+      // Axis-separated movement (Wall Sliding)
+      if (j._unstuckUntil && ahora < j._unstuckUntil && j._unstuckAngle !== undefined) {
+        velX = Math.cos(j._unstuckAngle) * vel;
+        velY = Math.sin(j._unstuckAngle) * vel;
+      }
+
+      // Test X movement first, then Y movement separately for smooth wall sliding
+      resolverColisionMovimiento(j, mapaDin.paredes, velX, 0);
+      resolverColisionMovimiento(j, mapaDin.paredes, 0, velY);
+
+      // Anti-stuck detector (for every bot)
+      const dt = 1000 / 30;
+      if (!j.lastX) { j.lastX = j.x; j.lastY = j.y; j.stuckTime = 0; }
+      const movedDist = Math.hypot(j.x - j.lastX, j.y - j.lastY);
+
+      if (j._currentObj && movedDist < 1.5) {
+        j.stuckTime = (j.stuckTime || 0) + dt;
+      } else {
+        j.stuckTime = 0;
+        j.lastX = j.x;
+        j.lastY = j.y;
+      }
+
+      if (j.stuckTime >= 450) {
+        j._unstuckUntil = ahora + 700;
+        j._unstuckAngle = Math.atan2(j.y - (j._currentObj ? j._currentObj.y : j.y), j.x - (j._currentObj ? j._currentObj.x : j.x)) + (Math.random() > 0.5 ? Math.PI / 2 : -Math.PI / 2);
+        j._botTargetId = null;
+        j._currentObj = null;
+        j.stuckTime = 0;
       }
 
       // Recoger contratos (bot) - iteración hacia atrás para recogida segura
@@ -1397,27 +1438,30 @@ function avanzarACofreHabilidad(codigo) {
   const sala = salas[codigo];
   if (!sala) return;
   sala.estado = 'cofreHabilidad';
-  sala.cofreHabilidad = { abiertos: new Set(), habilidadPorJugador: {}, timer: null };
+  sala.cofreHabilidad = { abiertos: new Set(), listos: new Set(), habilidadPorJugador: {} };
+  sala.jugadores.forEach(j => { j.readyCofre = false; });
   io.to(codigo).emit('mostrarCofreHabilidad', {
     codigo,
-    jugadores: sala.jugadores.map(j => ({ id: j.id, nombre: j.nombre, bot: j.bot, abierto: false, habilidad: null })),
-    tiempo: 10000
+    jugadores: sala.jugadores.map(j => ({ id: j.id, nombre: j.nombre, bot: j.bot, abierto: false, listo: false, habilidad: null }))
   });
-  // Bots abren su cofre automáticamente a los 1-2s
+  // Bots abren su cofre y se ponen listos automáticamente a los 1-2s
   sala.jugadores.filter(j => j.bot).forEach(j => {
     const t = 1000 + Math.floor(Math.random() * 1000);
     setTimeout(() => {
       const s = salas[codigo];
-      if (!s || s.estado !== 'cofreHabilidad' || s.cofreHabilidad.abiertos.has(j.id)) return;
-      abrirCofreHabilidad(s, j.id, codigo);
+      if (!s || s.estado !== 'cofreHabilidad') return;
+      if (!s.cofreHabilidad.abiertos.has(j.id)) {
+        abrirCofreHabilidad(s, j.id, codigo);
+      }
+      j.readyCofre = true;
+      s.cofreHabilidad.listos.add(j.id);
+      io.to(codigo).emit('cofreJugadorListo', {
+        jugadorId: j.id,
+        listos: Array.from(s.cofreHabilidad.listos)
+      });
+      comprobarTodosListosCofre(s, codigo);
     }, t);
   });
-  // Avance automático a los 10s si el anfitrión no pulsa Continuar
-  sala.cofreHabilidad.timer = setTimeout(() => {
-    const s = salas[codigo];
-    if (!s || s.estado !== 'cofreHabilidad') return;
-    avanzarACountdown(codigo);
-  }, 10000);
 }
 
 function abrirCofreHabilidad(sala, jugadorId, codigo) {
@@ -1438,13 +1482,18 @@ function abrirCofreHabilidad(sala, jugadorId, codigo) {
   });
 }
 
+function comprobarTodosListosCofre(sala, codigo) {
+  if (sala.estado !== 'cofreHabilidad') return;
+  const humanos = sala.modoBots ? sala.jugadores : sala.jugadores.filter(j => !j.bot);
+  const todosListos = humanos.length > 0 && humanos.every(j => j.readyCofre);
+  if (todosListos) {
+    avanzarACountdown(codigo);
+  }
+}
+
 function avanzarACountdown(codigo) {
   const sala = salas[codigo];
   if (!sala) return;
-  if (sala.cofreHabilidad && sala.cofreHabilidad.timer) {
-    clearTimeout(sala.cofreHabilidad.timer);
-    sala.cofreHabilidad.timer = null;
-  }
   sala.estado = 'countdown';
   io.to(codigo).emit('iniciarCuentaAtras', { codigo });
   setTimeout(() => {
@@ -1629,6 +1678,21 @@ io.on('connection', (socket) => {
     const jugador = sala.jugadores.find(j => j.id === socket.id);
     if (!jugador || jugador.bot) return;
     abrirCofreHabilidad(sala, socket.id, codigo);
+  });
+
+  socket.on('cofreListo', ({ codigo }) => {
+    const sala = salas[codigo];
+    if (!sala || sala.estado !== 'cofreHabilidad') return;
+    const jugador = sala.jugadores.find(j => j.id === socket.id);
+    if (!jugador || jugador.bot) return;
+    if (!sala.cofreHabilidad.abiertos.has(socket.id)) return;
+    jugador.readyCofre = true;
+    sala.cofreHabilidad.listos.add(socket.id);
+    io.to(codigo).emit('cofreJugadorListo', {
+      jugadorId: socket.id,
+      listos: Array.from(sala.cofreHabilidad.listos)
+    });
+    comprobarTodosListosCofre(sala, codigo);
   });
 
   socket.on('continuarPartida', ({ codigo }) => {

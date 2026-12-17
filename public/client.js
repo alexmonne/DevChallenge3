@@ -1050,67 +1050,55 @@ document.getElementById('btn-back-menu-online').onclick = () => { resetEstadoCli
 
 // VISTA 4: COFRE DE HABILIDAD
 let cofreAbiertoLocal = false;
+let cofreListoLocal = false;
 let cofreJugadoresLista = [];
 let cofreAbiertosIds = [];
-socket.on('mostrarCofreHabilidad', ({ codigo, jugadores, tiempo }) => {
+let cofreListosIds = [];
+
+socket.on('mostrarCofreHabilidad', ({ codigo, jugadores }) => {
   cofreAbiertoLocal = false;
+  cofreListoLocal = false;
   cofreJugadoresLista = jugadores;
   cofreAbiertosIds = [];
+  cofreListosIds = [];
   mostrarView('cofreHabilidad');
   const btnAbrir = document.getElementById('btn-abrir-cofre');
-  const btnContinuar = document.getElementById('btn-cofre-continuar');
+  const btnListo = document.getElementById('btn-listo-cofre');
   const estadoTxt = document.getElementById('cofre-estado-texto');
-  const tiempoEl = document.getElementById('cofre-tiempo');
   const otorgadaEl = document.getElementById('cofre-habilidad-otorgada');
   const slotCofre = document.getElementById('cofre-ruleta-slot');
   const trackCofre = document.getElementById('cofre-ruleta-track');
   if (slotCofre) slotCofre.classList.remove('visible');
   if (trackCofre) { trackCofre.innerHTML = ''; trackCofre.style.transform = 'translateY(0px)'; }
   if (btnAbrir) { btnAbrir.disabled = false; btnAbrir.style.display = 'inline-block'; btnAbrir.textContent = 'ABRIR COFRE'; }
-  if (btnContinuar) { btnContinuar.disabled = !soyHost; btnContinuar.style.display = soyHost ? 'inline-block' : 'none'; }
+  if (btnListo) { btnListo.style.display = 'none'; btnListo.disabled = false; btnListo.textContent = 'LISTO'; btnListo.style.background = '#16a34a'; btnListo.style.borderColor = '#16a34a'; }
   if (estadoTxt) estadoTxt.textContent = 'Listo para abrir';
   if (otorgadaEl) { otorgadaEl.textContent = ''; otorgadaEl.classList.remove('visible'); }
 
-  let resto = Math.round(tiempo / 1000);
-  if (tiempoEl) tiempoEl.textContent = resto + 's';
   clearInterval(window.__cofreTimer);
-  window.__cofreTimer = setInterval(() => {
-    resto--;
-    if (tiempoEl) tiempoEl.textContent = Math.max(0, resto) + 's';
-    if (resto <= 0) clearInterval(window.__cofreTimer);
-  }, 1000);
-
-  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds);
+  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds, cofreListosIds);
 });
 
-function renderizarListaCofreJugadores(jugadores, abiertosIds) {
+function renderizarListaCofreJugadores(jugadores, abiertosIds, listosIds) {
   const lista = document.getElementById('cofre-lista-jugadores');
   if (!lista) return;
   lista.innerHTML = '';
   jugadores.forEach(j => {
     const abierto = abiertosIds.includes(j.id);
+    const listo = listosIds.includes(j.id);
     const div = document.createElement('div');
     div.className = 'cofre-jugador-item';
     let estadoHTML;
-    if (abierto && j.habilidad) {
-      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">${j.habilidad.emoji} ${j.habilidad.nombre}</span>`;
+    if (listo) {
+      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">✅ Listo</span>`;
+    } else if (abierto && j.habilidad) {
+      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">📦 Abierto (${j.habilidad.emoji} ${j.habilidad.nombre})</span>`;
+    } else if (abierto) {
+      estadoHTML = `<span style="margin-left:auto" class="abierto-ok">📦 Abierto</span>`;
     } else {
-      estadoHTML = `<span style="margin-left:auto" class="${abierto ? 'abierto-ok' : 'abierto-pendiente'}">${abierto ? '✅ Abierto' : '⏳ Esperando'}</span>`;
+      estadoHTML = `<span style="margin-left:auto" class="abierto-pendiente">⏳ Esperando</span>`;
     }
     div.innerHTML = `<span>${j.nombre}</span> ${estadoHTML}`;
-    lista.appendChild(div);
-  });
-}
-
-function renderizarListaCofreJugadores(jugadores, abiertosIds) {
-  const lista = document.getElementById('cofre-lista-jugadores');
-  if (!lista) return;
-  lista.innerHTML = '';
-  jugadores.forEach(j => {
-    const abierto = abiertosIds.includes(j.id);
-    const div = document.createElement('div');
-    div.className = 'cofre-jugador-item';
-    div.innerHTML = `<span>${j.nombre}</span> <span style="margin-left:auto" class="${abierto ? 'abierto-ok' : 'abierto-pendiente'}">${abierto ? '✅ Abierto' : '⏳ Esperando'}</span>`;
     lista.appendChild(div);
   });
 }
@@ -1121,11 +1109,24 @@ document.getElementById('btn-abrir-cofre')?.addEventListener('click', () => {
   const btn = document.getElementById('btn-abrir-cofre');
   if (btn) {
     btn.style.display = 'none';
-    btn.textContent = 'Abriendo cofre...';
   }
   const estadoTxt = document.getElementById('cofre-estado-texto');
   if (estadoTxt) estadoTxt.textContent = 'Abriendo cofre...';
   socket.emit('abrirCofreHabilidad', { codigo: salaActual });
+});
+
+document.getElementById('btn-listo-cofre')?.addEventListener('click', () => {
+  if (cofreListoLocal) return;
+  cofreListoLocal = true;
+  const btn = document.getElementById('btn-listo-cofre');
+  if (btn) {
+    btn.textContent = '✅ LISTO (Esperando...)';
+    btn.disabled = true;
+    btn.style.background = '#059669';
+  }
+  cofreListosIds.push(socket.id);
+  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds, cofreListosIds);
+  socket.emit('cofreListo', { codigo: salaActual });
 });
 
 function iniciarRuletaCofreHabilidad(habilidadRealId, onTerminado) {
@@ -1171,10 +1172,7 @@ function iniciarRuletaCofreHabilidad(habilidadRealId, onTerminado) {
   }, 2200);
 }
 
-document.getElementById('btn-cofre-continuar')?.addEventListener('click', () => {
-  if (!soyHost) return;
-  socket.emit('continuarPartida', { codigo: salaActual });
-});
+
 
 function formatearHabilidad(hab) {
   if (typeof hab === 'object' && hab !== null) {
@@ -1211,7 +1209,7 @@ socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
   cofreAbiertosIds = abiertos || [];
   const j = cofreJugadoresLista.find(x => x.id === jugadorId);
   if (j) j.habilidad = habilidad;
-  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds);
+  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds, cofreListosIds);
   if (jugadorId === socket.id) {
     iniciarRuletaCofreHabilidad(habilidad, () => {
       const habMap = {
@@ -1237,8 +1235,15 @@ socket.on('cofreHabilidadAbierto', ({ jugadorId, habilidad, abiertos }) => {
         otorgada.innerHTML = `<div>¡Habilidad desbloqueada!</div><div style="font-size:1.1rem;margin-top:4px">${textoHabilidad}</div><div style="font-size:0.85rem;font-weight:600;margin-top:2px;opacity:0.85">${habObj.desc || 'Habilidad especial'}</div>`;
         otorgada.classList.add('visible');
       }
+      const btnListo = document.getElementById('btn-listo-cofre');
+      if (btnListo) btnListo.style.display = 'inline-block';
     });
   }
+});
+
+socket.on('cofreJugadorListo', ({ jugadorId, listos }) => {
+  cofreListosIds = listos || [];
+  renderizarListaCofreJugadores(cofreJugadoresLista, cofreAbiertosIds, cofreListosIds);
 });
 
 function actualizarNumeroCuentaAtras(display, texto) {

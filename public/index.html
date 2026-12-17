@@ -348,10 +348,6 @@
               <h2 class="cofre-title">Tu habilidad especial</h2>
               <p class="cofre-sub">Ábrelo para obtener una de las 6 habilidades antes de empezar la partida</p>
             </div>
-            <div class="cofre-timer-row">
-              <span class="cofre-label">Tiempo restante</span>
-              <span id="cofre-tiempo" class="cofre-tiempo">10s</span>
-            </div>
             <div class="cofre-estado" id="cofre-estado">
               <span id="cofre-estado-texto">Listo para abrir</span>
             </div>
@@ -359,13 +355,13 @@
               <div id="cofre-ruleta-track" class="cofre-ruleta-track"></div>
             </div>
             <button id="btn-abrir-cofre" class="btn btn-large btn-primary">ABRIR COFRE</button>
+            <button id="btn-listo-cofre" class="btn btn-large btn-primary" style="display:none; margin-top:10px; background:#16a34a; border-color:#16a34a;">LISTO</button>
             <div class="cofre-jugadores" id="cofre-jugadores">
-              <div class="cofre-jugadores-title">Jugadores que han abierto su cofre</div>
+              <div class="cofre-jugadores-title">Jugadores en la partida</div>
               <div id="cofre-lista-jugadores" class="cofre-lista"></div>
             </div>
             <div class="cofre-actions" id="cofre-actions">
-              <button id="btn-cofre-continuar" class="btn btn-large btn-secondary" disabled>CONTINUAR (solo anfitrión)</button>
-              <span class="cofre-ayuda">Esperando a que todos abran su cofre o se agote el tiempo</span>
+              <span class="cofre-ayuda">La partida empieza cuando todos pulsen Listo</span>
             </div>
             <div id="cofre-habilidad-otorgada" class="cofre-habilidad-otorgada"></div>
           </div>
